@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* MapLibre GL Goong-style light polish */
+.maplibregl-map {
+  font-family: var(--font-sans);
+  background: #eae6de;
+}
+
+.cont-popup .maplibregl-popup-content {
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.18);
+  padding: 10px 12px;
+  font-family: var(--font-sans);
+}
+
+.cont-popup .maplibregl-popup-close-button {
+  color: #64748b;
+  font-size: 16px;
+  padding: 2px 6px;
+  right: 2px;
+  top: 2px;
+}
+
+.cont-popup .maplibregl-popup-close-button:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-radius: 6px;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background-color: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(4px);
+  font-size: 10px;
+}

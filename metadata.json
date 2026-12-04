@@ -1,0 +1,6 @@
+{
+  "name": "ContTrack VN — Giám sát Định vị 25 Xe Container",
+  "description": "Bảng điều khiển bản đồ tập trung theo dõi vị trí thời gian thực, trạng thái hoạt động và lịch sử hành trình 24 giờ cho 25 xe container từ 4 cổng định vị.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
