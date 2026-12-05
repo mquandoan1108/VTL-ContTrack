@@ -136,46 +136,109 @@ export function FleetSidebar({
           </button>
         </div>
 
-        {/* Always-visible 1-line real fleet summary */}
+        {/* Always-visible 1-line real fleet summary synced with activity filter */}
         {summary && (
-          <button
-            type="button"
-            onClick={() => onToggleOpen(!isOpen)}
-            className="w-full text-left px-3.5 py-1.5 border-t border-stone-100 bg-[#faf8f8] hover:bg-[#FDF2F4]/80 transition-colors duration-150 flex items-center justify-between gap-2 text-[11px] text-stone-600 tabular-nums cursor-pointer"
-          >
-            <div className="flex items-center gap-2 truncate">
-              <span className="font-semibold text-stone-900">
-                {summary.synced}/{summary.total} xe đồng bộ
-              </span>
-              <span aria-hidden="true" className="text-stone-300">
+          <div className="w-full px-3 py-1.5 border-t border-stone-100 bg-[#faf8f8] flex items-center justify-between gap-1.5 text-[11px] text-stone-600 tabular-nums">
+            <div className="flex items-center flex-wrap gap-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectActivity('all');
+                  if (!isOpen) onToggleOpen(true);
+                }}
+                className={`px-1.5 py-0.5 rounded font-medium transition-colors duration-150 cursor-pointer ${
+                  selectedActivity === 'all'
+                    ? 'bg-[#FDF2F4] text-[#7D1128]'
+                    : 'text-stone-900 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                }`}
+              >
+                {summary.synced}/{summary.total} xe
+              </button>
+              <span aria-hidden="true" className="text-stone-300 select-none">
                 ·
               </span>
-              <span className="text-emerald-700 font-medium">{summary.running} chạy</span>
-              <span aria-hidden="true" className="text-stone-300">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectActivity(selectedActivity === 'running' ? 'all' : 'running');
+                  if (!isOpen) onToggleOpen(true);
+                }}
+                className={`px-1.5 py-0.5 rounded font-medium transition-colors duration-150 cursor-pointer ${
+                  selectedActivity === 'running'
+                    ? 'bg-[#FDF2F4] text-[#7D1128]'
+                    : 'text-emerald-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                }`}
+              >
+                {summary.running} chạy
+              </button>
+              <span aria-hidden="true" className="text-stone-300 select-none">
                 ·
               </span>
-              <span>{summary.stopped} đỗ</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectActivity(selectedActivity === 'stopped' ? 'all' : 'stopped');
+                  if (!isOpen) onToggleOpen(true);
+                }}
+                className={`px-1.5 py-0.5 rounded font-medium transition-colors duration-150 cursor-pointer ${
+                  selectedActivity === 'stopped'
+                    ? 'bg-[#FDF2F4] text-[#7D1128]'
+                    : 'text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                }`}
+              >
+                {summary.stopped} đỗ
+              </button>
               {summary.lostSignal > 0 && (
                 <>
-                  <span aria-hidden="true" className="text-stone-300">
+                  <span aria-hidden="true" className="text-stone-300 select-none">
                     ·
                   </span>
-                  <span className="text-rose-700">{summary.lostSignal} mất tín hiệu</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectActivity(selectedActivity === 'lost_signal' ? 'all' : 'lost_signal');
+                      if (!isOpen) onToggleOpen(true);
+                    }}
+                    className={`px-1.5 py-0.5 rounded font-medium transition-colors duration-150 cursor-pointer ${
+                      selectedActivity === 'lost_signal'
+                        ? 'bg-[#FDF2F4] text-[#7D1128]'
+                        : 'text-rose-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                    }`}
+                  >
+                    {summary.lostSignal} mất tín hiệu
+                  </button>
                 </>
               )}
               {summary.unsynced > 0 && (
                 <>
-                  <span aria-hidden="true" className="text-stone-300">
+                  <span aria-hidden="true" className="text-stone-300 select-none">
                     ·
                   </span>
-                  <span className="text-amber-700">{summary.unsynced} chưa đồng bộ</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectActivity(selectedActivity === 'unsynced' ? 'all' : 'unsynced');
+                      if (!isOpen) onToggleOpen(true);
+                    }}
+                    className={`px-1.5 py-0.5 rounded font-medium transition-colors duration-150 cursor-pointer ${
+                      selectedActivity === 'unsynced'
+                        ? 'bg-[#FDF2F4] text-[#7D1128]'
+                        : 'text-amber-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                    }`}
+                  >
+                    {summary.unsynced} chưa đồng bộ
+                  </button>
                 </>
               )}
             </div>
-            <span className="text-[#7D1128] font-semibold shrink-0">
+            <button
+              type="button"
+              onClick={() => onToggleOpen(!isOpen)}
+              className="px-1.5 py-0.5 rounded text-[#7D1128] hover:bg-[#FDF2F4] font-semibold shrink-0 transition-colors duration-150 cursor-pointer"
+            >
               {isOpen ? 'Ẩn' : 'Danh sách'}
-            </span>
-          </button>
+            </button>
+          </div>
         )}
 
         {/* Collapsible Filters + Vehicle List */}
@@ -222,7 +285,7 @@ export function FleetSidebar({
                 })}
               </div>
 
-              {/* Activity segmented filter */}
+              {/* Activity segmented filter — fixed font-medium prevents width-jumping on active state */}
               <div className="flex items-center justify-between gap-0.5 bg-stone-100 p-1 rounded-lg overflow-x-auto no-scrollbar">
                 {ACTIVITY_OPTIONS.map((opt) => {
                   const active = selectedActivity === opt.id;
@@ -231,10 +294,10 @@ export function FleetSidebar({
                       key={opt.id}
                       type="button"
                       onClick={() => onSelectActivity(opt.id)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer ${
                         active
-                          ? 'bg-white text-[#7D1128] font-semibold shadow-xs'
-                          : 'text-stone-600 hover:text-[#7D1128] hover:bg-white/60'
+                          ? 'bg-white text-[#7D1128] shadow-xs ring-1 ring-[#E2BCC4]'
+                          : 'text-stone-600 hover:text-[#7D1128] hover:bg-white/70'
                       }`}
                     >
                       {opt.label}

@@ -48,6 +48,8 @@ type PresetKey = '24h' | 'today' | '48h' | '7d' | '30d' | 'custom';
 type RecoveryTab = 'quick-login' | 'backend';
 
 const PAGE_STEP = 200;
+const PLAYBACK_SPEEDS = [1, 64, 128, 256, 512] as const;
+type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
 
 function toLocalInputValue(d: Date): string {
   const vn = new Date(d.getTime() + 7 * 3600 * 1000);
@@ -82,6 +84,7 @@ export function RouteHistoryView({
 
   const [playbackIdx, setPlaybackIdx] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(64);
 
   // Inline recovery states (Backend connector + Quick portal login)
   const activeAccount = accounts.find((acc) => acc.plates.includes(selectedBks)) ?? null;
@@ -183,21 +186,13 @@ export function RouteHistoryView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBks]);
 
-  // Playback timer
-  useEffect(() => {
-    if (!isPlaying || !historyData || historyData.points.length === 0) return;
-    const timer = setInterval(() => {
-      setPlaybackIdx((prev) => {
-        const len = historyData.points.length;
-        if (prev === null || prev >= len - 1) {
-          setIsPlaying(false);
-          return len - 1;
-        }
-        return prev + 1;
-      });
-    }, 180);
-    return () => clearInterval(timer);
-  }, [isPlaying, historyData]);
+  const handlePlaybackTick = useCallback((idx: number) => {
+    setPlaybackIdx(idx);
+  }, []);
+
+  const handlePlaybackComplete = useCallback(() => {
+    setIsPlaying(false);
+  }, []);
 
   const applyPreset = (preset: Exclude<PresetKey, 'custom'>) => {
     const now = new Date();
@@ -471,6 +466,32 @@ export function RouteHistoryView({
                 }}
                 className="w-full accent-[#7D1128] cursor-pointer"
               />
+
+              {/* Playback speed selector */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-stone-500 shrink-0">
+                  Tốc độ phát
+                </span>
+                <div className="flex items-center gap-1 flex-wrap justify-end">
+                  {PLAYBACK_SPEEDS.map((spd) => {
+                    const active = playbackSpeed === spd;
+                    return (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => setPlaybackSpeed(spd)}
+                        className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-medium tabular-nums transition-colors duration-150 cursor-pointer ${
+                          active
+                            ? 'bg-[#7D1128] text-white hover:bg-[#610D1F]'
+                            : 'bg-stone-100 text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
+                        }`}
+                      >
+                        {spd}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
               {activePoint && (
                 <div className="text-xs text-stone-700 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg p-2.5 space-y-0.5 tabular-nums">
@@ -816,6 +837,10 @@ export function RouteHistoryView({
                   color: activeVehicle?.groupColor || '#7D1128',
                   points: historyData.points,
                   activeIndex: playbackIdx,
+                  isPlaying,
+                  playbackSpeed,
+                  onPlaybackTick: handlePlaybackTick,
+                  onPlaybackComplete: handlePlaybackComplete,
                 }
               : null
           }

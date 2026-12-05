@@ -23,9 +23,60 @@ interface FleetMapProps {
     color: string;
     points: RouteHistoryPoint[];
     activeIndex: number | null;
+    isPlaying?: boolean;
+    playbackSpeed?: number;
+    onPlaybackTick?: (index: number) => void;
+    onPlaybackComplete?: () => void;
   } | null;
   legendOffsetLeftClass?: string;
   fitPadding?: { top: number; right: number; bottom: number; left: number };
+}
+
+function computeBearingDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLambda = toRad(lng2 - lng1);
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function approxDistMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const dLat = (lat2 - lat1) * 111320;
+  const dLng = (lng2 - lng1) * 111320 * Math.cos(((lat1 + lat2) * Math.PI) / 360);
+  return Math.hypot(dLat, dLng);
+}
+
+function buildVirtualTimelineMs(points: RouteHistoryPoint[]): number[] {
+  const n = points.length;
+  if (n === 0) return [];
+  const timeline = new Array<number>(n);
+  timeline[0] = 0;
+
+  let prevRealMs = new Date(points[0].timestamp).getTime();
+  for (let i = 1; i < n; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const currRealMs = new Date(curr.timestamp).getTime();
+    let deltaMs =
+      Number.isFinite(prevRealMs) && Number.isFinite(currRealMs) && currRealMs > prevRealMs
+        ? currRealMs - prevRealMs
+        : 5000;
+
+    const distM = approxDistMeters(prev.lat, prev.lng, curr.lat, curr.lng);
+    const prevSpeed = prev.speedKmh ?? 0;
+    const currSpeed = curr.speedKmh ?? 0;
+    // Compress long stationary/parking gaps so 24h-30d playback flows smoothly without freezing
+    if (distM < 30 && prevSpeed === 0 && currSpeed === 0 && deltaMs > 20000) {
+      deltaMs = 15000;
+    }
+
+    timeline[i] = timeline[i - 1] + Math.max(250, deltaMs);
+    prevRealMs = currRealMs;
+  }
+  return timeline;
 }
 
 function escapeHtml(input: string): string {
@@ -109,6 +160,18 @@ export function FleetMap({
   );
   const historyEndpointMarkersRef = useRef<maplibregl.Marker[]>([]);
   const playbackMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const playbackArrowRef = useRef<SVGSVGElement | null>(null);
+  const playbackPulseRef = useRef<HTMLSpanElement | null>(null);
+  const virtualTimelineRef = useRef<number[]>([]);
+  const simTimeRef = useRef<number>(0);
+  const lastBearingRef = useRef<number>(0);
+  const lastIsPlayingRef = useRef<boolean>(false);
+  const playbackSpeedRef = useRef<number>(historyOverlay?.playbackSpeed ?? 64);
+  playbackSpeedRef.current = historyOverlay?.playbackSpeed ?? 64;
+  const onPlaybackTickRef = useRef(historyOverlay?.onPlaybackTick);
+  onPlaybackTickRef.current = historyOverlay?.onPlaybackTick;
+  const onPlaybackCompleteRef = useRef(historyOverlay?.onPlaybackComplete);
+  onPlaybackCompleteRef.current = historyOverlay?.onPlaybackComplete;
   const initialFitDoneRef = useRef(false);
   const fallbackAppliedRef = useRef(false);
   const streetStyleLoadedRef = useRef(false);
@@ -328,6 +391,8 @@ export function FleetMap({
     }
   };
 
+  const hasHistoryOverlay = Boolean(historyOverlay);
+
   // Render live vehicle markers
   useEffect(() => {
     const map = mapRef.current;
@@ -339,7 +404,7 @@ export function FleetMap({
     }
     vehicleMarkersRef.current.clear();
 
-    if (historyOverlay) return;
+    if (hasHistoryOverlay) return;
 
     const bounds = new maplibregl.LngLatBounds();
     let validCount = 0;
@@ -460,11 +525,11 @@ export function FleetMap({
       });
       initialFitDoneRef.current = true;
     }
-  }, [vehicles, selectedBks, onSelectVehicle, historyOverlay, fitPadding, getSafePadding]);
+  }, [vehicles, selectedBks, onSelectVehicle, hasHistoryOverlay, fitPadding, getSafePadding]);
 
   // Smooth flyTo when selected vehicle changes
   useEffect(() => {
-    if (historyOverlay || !selectedBks || !mapRef.current) return;
+    if (hasHistoryOverlay || !selectedBks || !mapRef.current) return;
     const v = vehicles.find((item) => item.bks === selectedBks);
     if (v && v.synced && v.lat !== null && v.lng !== null) {
       mapRef.current.flyTo({
@@ -474,9 +539,20 @@ export function FleetMap({
         duration: 600,
       });
     }
-  }, [selectedBks, vehicles, historyOverlay, fitPadding, getSafePadding]);
+  }, [selectedBks, vehicles, hasHistoryOverlay, fitPadding, getSafePadding]);
 
-  // Update route history polyline & bounds
+  // Precompute virtual playback timeline whenever route points change
+  const historyBks = historyOverlay?.bks ?? null;
+  const historyColor = historyOverlay?.color ?? null;
+  const historyPoints = historyOverlay?.points ?? null;
+  const historyActiveIndex = historyOverlay?.activeIndex ?? null;
+  const historyIsPlaying = Boolean(historyOverlay?.isPlaying);
+
+  useEffect(() => {
+    virtualTimelineRef.current = historyPoints ? buildVirtualTimelineMs(historyPoints) : [];
+  }, [historyPoints]);
+
+  // Update route history polyline & bounds ONLY when the route dataset itself changes (never on playback ticks!)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -485,9 +561,9 @@ export function FleetMap({
       syncRouteLayers(map);
     }
 
-    if (historyOverlay && historyOverlay.points.length > 0) {
+    if (historyPoints && historyPoints.length > 0) {
       const bounds = new maplibregl.LngLatBounds();
-      for (const p of historyOverlay.points) {
+      for (const p of historyPoints) {
         bounds.extend([p.lng, p.lat]);
       }
       map.fitBounds(bounds, {
@@ -496,33 +572,186 @@ export function FleetMap({
         duration: 550,
       });
     }
-  }, [historyOverlay, syncRouteLayers]);
+  }, [historyBks, historyColor, historyPoints, syncRouteLayers]);
 
-  // Update playback scrubber marker
+  // Helper to ensure directional burgundy playback marker exists
+  const ensurePlaybackMarker = useCallback((map: maplibregl.Map, lng: number, lat: number) => {
+    if (!playbackMarkerRef.current) {
+      const el = document.createElement('div');
+      el.style.cssText =
+        'position:relative;width:30px;height:30px;display:flex;align-items:center;justify-content:center;pointer-events:none;';
+
+      const pulse = document.createElement('span');
+      pulse.style.cssText =
+        'position:absolute;inset:0;border-radius:9999px;background:rgba(125,17,40,0.24);transition:opacity 150ms ease;opacity:0;';
+      pulse.className = 'animate-ping';
+
+      const core = document.createElement('span');
+      core.style.cssText =
+        'position:relative;width:24px;height:24px;border-radius:9999px;background:#7D1128;border:2.5px solid #ffffff;box-shadow:0 3px 12px rgba(125,17,40,0.48);display:flex;align-items:center;justify-content:center;';
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '12');
+      svg.setAttribute('height', '12');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', '#ffffff');
+      svg.style.transformOrigin = 'center center';
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M12 2L19.5 20.5L12 16.5L4.5 20.5L12 2Z');
+      svg.appendChild(path);
+
+      core.appendChild(svg);
+      el.appendChild(pulse);
+      el.appendChild(core);
+
+      playbackPulseRef.current = pulse;
+      playbackArrowRef.current = svg;
+      playbackMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([lng, lat])
+        .addTo(map);
+    }
+    return playbackMarkerRef.current;
+  }, []);
+
+  // Position marker cleanly when paused / scrubbed manually
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !historyOverlay || historyOverlay.activeIndex === null) {
+    if (!map || !historyPoints || historyPoints.length === 0 || historyActiveIndex === null) {
       if (playbackMarkerRef.current) {
         playbackMarkerRef.current.remove();
         playbackMarkerRef.current = null;
+        playbackArrowRef.current = null;
+        playbackPulseRef.current = null;
       }
       return;
     }
 
-    const pt = historyOverlay.points[historyOverlay.activeIndex];
+    if (playbackPulseRef.current) {
+      playbackPulseRef.current.style.opacity = historyIsPlaying ? '1' : '0';
+    }
+
+    // While playing, the 60fps requestAnimationFrame loop drives marker position smoothly
+    if (historyIsPlaying) return;
+
+    const clampedIdx = Math.max(0, Math.min(historyPoints.length - 1, historyActiveIndex));
+    const pt = historyPoints[clampedIdx];
     if (!pt) return;
 
-    if (!playbackMarkerRef.current) {
-      const el = document.createElement('div');
-      el.style.cssText =
-        'width:18px;height:18px;border-radius:9999px;background:#7D1128;border:3px solid #ffffff;box-shadow:0 2px 10px rgba(125,17,40,0.45);';
-      playbackMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
-        .setLngLat([pt.lng, pt.lat])
-        .addTo(map);
-    } else {
-      playbackMarkerRef.current.setLngLat([pt.lng, pt.lat]);
+    const marker = ensurePlaybackMarker(map, pt.lng, pt.lat);
+    marker.setLngLat([pt.lng, pt.lat]);
+
+    // Sync simulation clock to scrubbed index
+    simTimeRef.current = virtualTimelineRef.current[clampedIdx] ?? 0;
+
+    let bearing = pt.headingDeg ?? lastBearingRef.current;
+    const nextPt = historyPoints[clampedIdx + 1];
+    const prevPt = historyPoints[clampedIdx - 1];
+    if (nextPt && approxDistMeters(pt.lat, pt.lng, nextPt.lat, nextPt.lng) > 3) {
+      bearing = computeBearingDeg(pt.lat, pt.lng, nextPt.lat, nextPt.lng);
+    } else if (prevPt && approxDistMeters(prevPt.lat, prevPt.lng, pt.lat, pt.lng) > 3) {
+      bearing = computeBearingDeg(prevPt.lat, prevPt.lng, pt.lat, pt.lng);
     }
-  }, [historyOverlay]);
+    lastBearingRef.current = bearing;
+    if (playbackArrowRef.current) {
+      playbackArrowRef.current.style.transform = `rotate(${bearing.toFixed(1)}deg)`;
+    }
+  }, [historyPoints, historyActiveIndex, historyIsPlaying, ensurePlaybackMarker]);
+
+  // 60 FPS smooth requestAnimationFrame motion interpolation during playback
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !historyIsPlaying || !historyPoints || historyPoints.length < 2) {
+      lastIsPlayingRef.current = false;
+      return;
+    }
+
+    const timeline = virtualTimelineRef.current;
+    if (timeline.length !== historyPoints.length) return;
+
+    const maxSimTime = timeline[timeline.length - 1];
+    const startIdx = Math.max(0, Math.min(historyPoints.length - 1, historyActiveIndex ?? 0));
+
+    if (!lastIsPlayingRef.current) {
+      simTimeRef.current = startIdx >= historyPoints.length - 1 ? 0 : (timeline[startIdx] ?? 0);
+      lastIsPlayingRef.current = true;
+    }
+
+    const firstPt = historyPoints[startIdx] ?? historyPoints[0];
+    const marker = ensurePlaybackMarker(map, firstPt.lng, firstPt.lat);
+    if (playbackPulseRef.current) {
+      playbackPulseRef.current.style.opacity = '1';
+    }
+
+    let rafId = 0;
+    let lastFrameMs = performance.now();
+    let lastUiSyncMs = 0;
+    let lastReportedIdx = startIdx;
+    let currIdx = startIdx;
+
+    // Ensure currIdx matches current simTimeRef
+    while (currIdx > 0 && timeline[currIdx] > simTimeRef.current) {
+      currIdx--;
+    }
+
+    const frame = (nowMs: number) => {
+      const dtRealMs = Math.min(80, Math.max(0, nowMs - lastFrameMs));
+      lastFrameMs = nowMs;
+
+      simTimeRef.current += dtRealMs * playbackSpeedRef.current;
+
+      if (simTimeRef.current >= maxSimTime) {
+        const endIdx = historyPoints.length - 1;
+        const endPt = historyPoints[endIdx];
+        marker.setLngLat([endPt.lng, endPt.lat]);
+        if (playbackPulseRef.current) playbackPulseRef.current.style.opacity = '0';
+        lastIsPlayingRef.current = false;
+        onPlaybackTickRef.current?.(endIdx);
+        onPlaybackCompleteRef.current?.();
+        return;
+      }
+
+      while (currIdx < historyPoints.length - 2 && timeline[currIdx + 1] <= simTimeRef.current) {
+        currIdx++;
+      }
+
+      const p0 = historyPoints[currIdx];
+      const p1 = historyPoints[currIdx + 1] ?? p0;
+      const t0 = timeline[currIdx];
+      const t1 = timeline[currIdx + 1] ?? t0;
+      const span = Math.max(1, t1 - t0);
+      const alpha = Math.max(0, Math.min(1, (simTimeRef.current - t0) / span));
+
+      const lat = p0.lat + (p1.lat - p0.lat) * alpha;
+      const lng = p0.lng + (p1.lng - p0.lng) * alpha;
+      marker.setLngLat([lng, lat]);
+
+      if (approxDistMeters(p0.lat, p0.lng, p1.lat, p1.lng) > 3) {
+        const targetBearing = computeBearingDeg(p0.lat, p0.lng, p1.lat, p1.lng);
+        // Smooth shortest-angle bearing transition
+        const diff = (((targetBearing - lastBearingRef.current) % 360) + 540) % 360 - 180;
+        lastBearingRef.current = (lastBearingRef.current + diff * 0.35 + 360) % 360;
+      } else if (p0.headingDeg !== null) {
+        lastBearingRef.current = p0.headingDeg;
+      }
+      if (playbackArrowRef.current) {
+        playbackArrowRef.current.style.transform = `rotate(${lastBearingRef.current.toFixed(1)}deg)`;
+      }
+
+      // Sync React slider & status card smoothly at ~12Hz without causing frame drops
+      if (currIdx !== lastReportedIdx && nowMs - lastUiSyncMs >= 80) {
+        lastReportedIdx = currIdx;
+        lastUiSyncMs = nowMs;
+        onPlaybackTickRef.current?.(currIdx);
+      }
+
+      rafId = requestAnimationFrame(frame);
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [historyIsPlaying, historyPoints, ensurePlaybackMarker]);
 
   const handleFitAll = () => {
     const map = mapRef.current;
