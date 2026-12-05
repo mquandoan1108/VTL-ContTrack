@@ -34,7 +34,7 @@ export function TopBar({
         >
           ContTrack VN
         </button>
-        <span className="text-[11px] sm:text-xs font-medium text-stone-500 whitespace-nowrap">
+        <span className="text-[11px] sm:text-xs font-medium text-[#15c955] drop-shadow-[0_0_6px_rgba(34,255,102,0.5)] whitespace-nowrap">
           Phát triển bởi Minh Quan Doan
         </span>
       </div>
