@@ -125,20 +125,20 @@ async function fetchBackendJson<T>(path: string, init?: RequestInit): Promise<T>
 
   let res: Response | null = null;
   let lastError: any = null;
-  const maxAttempts = baseUrl ? 2 : 1;
+  const maxAttempts = baseUrl ? 3 : 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       res = await fetch(targetUrl, reqInit);
-      if (baseUrl && (res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
-        await sleep(1800);
+      if (baseUrl && (res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
+        await sleep(3000);
         continue;
       }
       break;
     } catch (err: any) {
       lastError = err;
-      if (baseUrl && attempt === 0) {
-        await sleep(1800);
+      if (baseUrl && attempt < maxAttempts - 1) {
+        await sleep(3000);
         continue;
       }
     }

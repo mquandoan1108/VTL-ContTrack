@@ -9,6 +9,7 @@ COPY tsconfig.json server.ts ./
 COPY server ./server
 COPY src/types ./src/types
 COPY src/data ./src/data
+COPY src/utils ./src/utils
 
 ENV NODE_ENV=production
 ENV PORT=3000
