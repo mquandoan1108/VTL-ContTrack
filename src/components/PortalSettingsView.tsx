@@ -159,14 +159,17 @@ export function PortalSettingsView({
           return;
         }
       }
-      const saved = setConfiguredBackendUrl(trimmed);
-      setBackendUrlInput(saved);
+      setConfiguredBackendUrl(trimmed);
+      const effectiveUrl = getConfiguredBackendUrl();
+      setBackendUrlInput(effectiveUrl);
       await onBackendConfigChanged?.();
       setBackendFeedback({
         ok: true,
-        text: saved
-          ? `Đã kết nối máy chủ Backend (${saved}) — Tự động đăng nhập 5 tài khoản.`
-          : 'Đã chuyển về chế độ dự phòng tĩnh trên trình duyệt.',
+        text: trimmed
+          ? `Đã kết nối máy chủ Backend (${effectiveUrl}) — Tự động đăng nhập 5 tài khoản.`
+          : effectiveUrl
+            ? `Đã khôi phục kết nối Backend mặc định (${effectiveUrl}).`
+            : 'Đã chuyển về chế độ kết nối nội bộ.',
       });
     } finally {
       setBackendSaving(false);
@@ -267,7 +270,7 @@ export function PortalSettingsView({
                   onClick={() => handleApplyBackendUrl('')}
                   className="px-3 py-2 rounded-lg bg-white border border-[#e7e2e3] text-xs font-medium text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] hover:border-[#E2BCC4] disabled:opacity-60 transition-colors duration-150 cursor-pointer"
                 >
-                  Xóa URL
+                  Khôi phục mặc định
                 </button>
               )}
             </div>

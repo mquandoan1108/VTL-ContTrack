@@ -7,6 +7,7 @@ import type {
 import { browserFleetClient } from './browserFleetClient';
 
 const BACKEND_URL_STORAGE_KEY = 'conttrack_backend_url';
+export const DEFAULT_STATIC_BACKEND_URL = 'https://conttrack-vn-backend.onrender.com';
 
 export type ConnectionMode = 'backend' | 'static';
 
@@ -31,7 +32,13 @@ export function getConfiguredBackendUrl(): string {
     // Ignore localStorage access failures
   }
   const envUrl = import.meta.env.VITE_API_BASE_URL;
-  return typeof envUrl === 'string' && envUrl.trim() ? envUrl.trim().replace(/\/+$/, '') : '';
+  if (typeof envUrl === 'string' && envUrl.trim()) {
+    return envUrl.trim().replace(/\/+$/, '');
+  }
+  if (isKnownStaticHost()) {
+    return DEFAULT_STATIC_BACKEND_URL;
+  }
+  return '';
 }
 
 export function getConfiguredApiAccessKey(): string {
@@ -125,20 +132,20 @@ async function fetchBackendJson<T>(path: string, init?: RequestInit): Promise<T>
 
   let res: Response | null = null;
   let lastError: any = null;
-  const maxAttempts = baseUrl ? 3 : 1;
+  const maxAttempts = baseUrl ? 5 : 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     try {
       res = await fetch(targetUrl, reqInit);
       if (baseUrl && (res.status === 502 || res.status === 503 || res.status === 504) && attempt < maxAttempts - 1) {
-        await sleep(3000);
+        await sleep(3000 + attempt * 1000);
         continue;
       }
       break;
     } catch (err: any) {
       lastError = err;
       if (baseUrl && attempt < maxAttempts - 1) {
-        await sleep(3000);
+        await sleep(3000 + attempt * 1000);
         continue;
       }
     }

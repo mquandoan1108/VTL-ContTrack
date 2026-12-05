@@ -34,7 +34,7 @@ jobs:
 
       - name: Build
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://conttrack-vn-backend.onrender.com' }}
           VITE_API_ACCESS_KEY: ${{ secrets.VITE_API_ACCESS_KEY }}
         run: npm run build
 
