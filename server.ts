@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import type { FleetGroupId } from './src/types/fleet.js';
 import { credentialStore } from './server/credentialStore.js';
@@ -10,19 +12,97 @@ import { lookupVehiclePlaceContext } from './server/mapsGroundingService.js';
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
+const DEFAULT_ALLOWED_ORIGINS = new Set<string>([
+  'https://mquandoan1108.github.io',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
+function isAllowedOrigin(origin: string, hostHeader?: string): boolean {
+  const configuredRaw = process.env.ALLOWED_ORIGINS?.trim();
+  if (configuredRaw) {
+    if (configuredRaw === '*') return true;
+    const configured = configuredRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (configured.includes(origin)) return true;
+  }
+
+  if (DEFAULT_ALLOWED_ORIGINS.has(origin)) return true;
+
+  try {
+    const parsed = new URL(origin);
+    if (hostHeader && parsed.host.toLowerCase() === hostHeader.toLowerCase()) {
+      return true;
+    }
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.run.app')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function timingSafeMatch(provided: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(provided).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
-  // Allow cross-origin requests from GitHub Pages or external static frontends
+  // Origin-checked CORS for GitHub Pages and configured frontends
   app.use('/api', (req, res, next) => {
     const origin = req.headers.origin;
-    res.setHeader('Access-Control-Allow-Origin', origin || '*');
-    res.setHeader('Vary', 'Origin');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (origin) {
+      if (!isAllowedOrigin(origin, req.headers.host)) {
+        if (req.method === 'OPTIONS') {
+          return res.sendStatus(403);
+        }
+        return res.status(403).json({ error: 'Origin không được phép truy cập API này.' });
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key');
+    }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
+    }
+    return next();
+  });
+
+  // Health check for Cloud Run / Render / Docker (exempt from optional API_ACCESS_KEY)
+  app.get('/api/health', (_req, res) => {
+    const snap = fleetSyncService.getSnapshot();
+    return res.json({
+      ok: true,
+      service: 'conttrack-backend',
+      lastSyncAt: snap.lastSyncAt,
+      summary: snap.summary,
+    });
+  });
+
+  // Optional shared API key guard when API_ACCESS_KEY is configured on server
+  app.use('/api', (req, res, next) => {
+    const expectedKey = process.env.API_ACCESS_KEY?.trim();
+    if (!expectedKey) return next();
+
+    const authHeader = String(req.headers.authorization || '');
+    const bearer = authHeader.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const headerKey = String(req.headers['x-api-key'] || '').trim();
+    const provided = bearer || headerKey;
+
+    if (!provided || !timingSafeMatch(provided, expectedKey)) {
+      return res.status(401).json({ error: 'Thiếu hoặc sai API Access Key của máy chủ Backend.' });
     }
     return next();
   });
@@ -177,10 +257,21 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    const indexHtml = path.join(distDir, 'index.html');
+    if (fs.existsSync(indexHtml)) {
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(indexHtml);
+      });
+    } else {
+      app.get('/', (_req, res) => {
+        res.json({
+          ok: true,
+          service: 'ContTrack VN API Backend',
+          health: '/api/health',
+        });
+      });
+    }
   }
 
   // Trigger warm background sync on startup so first visitor sees immediate results

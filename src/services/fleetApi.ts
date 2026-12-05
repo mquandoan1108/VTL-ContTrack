@@ -18,6 +18,7 @@ class StaticHostingFallbackError extends Error {
 }
 
 let activeConnectionMode: ConnectionMode = 'backend';
+let sessionApiAccessKey = '';
 
 export function getConfiguredBackendUrl(): string {
   try {
@@ -31,6 +32,16 @@ export function getConfiguredBackendUrl(): string {
   }
   const envUrl = import.meta.env.VITE_API_BASE_URL;
   return typeof envUrl === 'string' && envUrl.trim() ? envUrl.trim().replace(/\/+$/, '') : '';
+}
+
+export function getConfiguredApiAccessKey(): string {
+  if (sessionApiAccessKey.trim()) return sessionApiAccessKey.trim();
+  const envKey = import.meta.env.VITE_API_ACCESS_KEY;
+  return typeof envKey === 'string' && envKey.trim() ? envKey.trim() : '';
+}
+
+export function setConfiguredApiAccessKey(key: string): void {
+  sessionApiAccessKey = key.trim();
 }
 
 export function setConfiguredBackendUrl(url: string): string {
@@ -54,28 +65,108 @@ export function getConnectionMode(): ConnectionMode {
   return activeConnectionMode;
 }
 
+function isKnownStaticHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('github.io') || host.endsWith('pages.dev') || window.location.protocol === 'file:';
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function buildBackendHeaders(initHeaders?: HeadersInit): Headers {
+  const headers = new Headers(initHeaders);
+  const apiKey = getConfiguredApiAccessKey();
+  if (apiKey && !headers.has('X-API-Key')) {
+    headers.set('X-API-Key', apiKey);
+  }
+  return headers;
+}
+
+export async function testBackendHealth(
+  url: string,
+): Promise<{ ok: boolean; synced?: number; total?: number; message: string }> {
+  const normalized = url.trim().replace(/\/+$/, '');
+  if (!normalized) {
+    return { ok: false, message: 'Vui lòng nhập URL máy chủ Backend hợp lệ.' };
+  }
+  try {
+    const res = await fetch(`${normalized}/api/health`);
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) {
+      return {
+        ok: false,
+        message: `Máy chủ phản hồi HTTP ${res.status} tại /api/health.`,
+      };
+    }
+    const json = await res.json();
+    return {
+      ok: Boolean(json?.ok),
+      synced: json?.summary?.synced,
+      total: json?.summary?.total,
+      message: `Kết nối Backend thành công (${json?.summary?.synced ?? 0}/${json?.summary?.total ?? 25} xe đã đồng bộ).`,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: `Không thể kết nối tới ${normalized}/api/health. Hãy kiểm tra URL hoặc CORS trên Backend.`,
+    };
+  }
+}
+
 async function fetchBackendJson<T>(path: string, init?: RequestInit): Promise<T> {
   const baseUrl = getConfiguredBackendUrl();
   const targetUrl = `${baseUrl}${path}`;
+  const reqInit: RequestInit = {
+    ...init,
+    headers: buildBackendHeaders(init?.headers),
+  };
 
-  let res: Response;
-  try {
-    res = await fetch(targetUrl, init);
-  } catch (err: any) {
-    if (!baseUrl) {
-      throw new StaticHostingFallbackError(err?.message || 'Không tìm thấy máy chủ API.');
+  let res: Response | null = null;
+  let lastError: any = null;
+  const maxAttempts = baseUrl ? 2 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      res = await fetch(targetUrl, reqInit);
+      if (baseUrl && (res.status === 502 || res.status === 503 || res.status === 504) && attempt === 0) {
+        await sleep(1800);
+        continue;
+      }
+      break;
+    } catch (err: any) {
+      lastError = err;
+      if (baseUrl && attempt === 0) {
+        await sleep(1800);
+        continue;
+      }
     }
-    throw new Error(`Không thể kết nối tới máy chủ Backend (${baseUrl}).`);
+  }
+
+  if (!res) {
+    if (!baseUrl && isKnownStaticHost()) {
+      throw new StaticHostingFallbackError(lastError?.message || 'Không tìm thấy máy chủ API.');
+    }
+    throw new Error(
+      baseUrl
+        ? `Không thể kết nối tới máy chủ Backend (${baseUrl}). Nếu dùng gói miễn phí, máy chủ có thể đang khởi động lại.`
+        : lastError?.message || 'Lỗi kết nối máy chủ API.',
+    );
   }
 
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    if (!baseUrl) {
+    if (!baseUrl && (res.status === 404 || isKnownStaticHost())) {
       throw new StaticHostingFallbackError(
         `Máy chủ tĩnh trả về HTTP ${res.status} (không phải JSON).`,
       );
     }
-    throw new Error(`Máy chủ Backend (${baseUrl}) trả về định dạng không hợp lệ (HTTP ${res.status}).`);
+    throw new Error(
+      baseUrl
+        ? `Máy chủ Backend (${baseUrl}) đang khởi động hoặc trả về HTTP ${res.status}.`
+        : `Máy chủ trả về phản hồi không hợp lệ (HTTP ${res.status}). Vui lòng thử đồng bộ lại.`,
+    );
   }
 
   const json = await res.json();

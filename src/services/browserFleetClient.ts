@@ -183,10 +183,56 @@ class BrowserFleetClient {
   private ctmsCache = new Map<string, CtmsSession>();
   private adsunCache = new Map<string, AdsunSession>();
   private trucCache = new Map<string, TrucSession>();
+  private snapshotLoaded = false;
+  private hasSnapshotForGroup = new Set<FleetGroupId>();
 
   constructor() {
     this.loadCredentials();
     this.initializeBaseline();
+  }
+
+  private async ensureSnapshotLoaded(): Promise<void> {
+    if (this.snapshotLoaded || typeof window === 'undefined') return;
+    this.snapshotLoaded = true;
+    try {
+      const res = await fetch('./fleet-snapshot.json', { cache: 'no-store' });
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) return;
+      const data = (await res.json()) as FleetStatusResponse;
+      if (!Array.isArray(data?.vehicles) || !Array.isArray(data?.accounts)) return;
+
+      for (const v of data.vehicles) {
+        if (v?.bks && this.vehicleMap.has(v.bks)) {
+          this.vehicleMap.set(v.bks, v);
+        }
+      }
+
+      for (const acc of data.accounts) {
+        if (!acc?.id) continue;
+        if (acc.syncedCount > 0) {
+          this.hasSnapshotForGroup.add(acc.id);
+        }
+        this.groupStatusMap.set(acc.id, {
+          state: acc.syncState,
+          message: acc.syncMessage,
+          lastCheckedAt: acc.lastCheckedAt,
+          syncedCount: acc.syncedCount,
+        });
+        const existingCred = this.getCred(acc.id);
+        if (!existingCred.companyCode && !existingCred.username) {
+          this.credentials.set(acc.id, {
+            ...existingCred,
+            companyCode: acc.companyCode || '',
+            username: acc.username || '',
+          });
+        }
+      }
+      if (data.lastSyncAt) {
+        this.lastSyncAt = data.lastSyncAt;
+      }
+    } catch {
+      // Snapshot is optional on static builds
+    }
   }
 
   private loadCredentials(): void {
@@ -233,10 +279,10 @@ class BrowserFleetClient {
         state: group.provider === 'vtracking2' ? 'error' : hasAuth ? 'pending' : 'pending',
         message:
           group.provider === 'vtracking2'
-            ? 'Cổng Viettel VTracking2 yêu cầu máy chủ Backend (CORS/Cookie). Nhập URL máy chủ Backend trong Cài đặt cổng để đồng bộ.'
+            ? 'Cổng Viettel VTracking2 yêu cầu máy chủ Backend (CORS/Cookie). Nhập URL máy chủ Backend ở phía trên để đồng bộ.'
             : hasAuth
               ? 'Sẵn sàng đồng bộ trực tiếp từ trình duyệt.'
-              : 'Chế độ GitHub Pages: Nhập tài khoản cổng hoặc kết nối URL máy chủ Backend trong Cài đặt cổng.',
+              : 'Chưa có thông tin đăng nhập trên trình duyệt. Nhập tài khoản bên dưới và bấm "Lưu & Đồng bộ".',
         lastCheckedAt: null,
         syncedCount: 0,
       });
@@ -558,6 +604,17 @@ class BrowserFleetClient {
     const checkedAt = new Date().toISOString();
 
     if (group.provider === 'vtracking2') {
+      if (this.hasSnapshotForGroup.has(group.id)) {
+        const existingStatus = this.groupStatusMap.get(group.id);
+        const syncedCount = group.plates.filter((p) => this.vehicleMap.get(p)?.synced).length;
+        this.groupStatusMap.set(group.id, {
+          state: syncedCount > 0 ? 'partial' : 'error',
+          message: `Đang hiển thị vị trí đồng bộ lúc deploy (${syncedCount}/${group.plates.length} xe). Nhập URL máy chủ Backend ở trên để cập nhật thời gian thực.`,
+          lastCheckedAt: existingStatus?.lastCheckedAt ?? checkedAt,
+          syncedCount,
+        });
+        return;
+      }
       const msg =
         'Cổng Viettel VTracking2 chặn CORS trình duyệt và yêu cầu Cookie phiên. Cần nhập URL máy chủ Backend trong Cài đặt cổng để đồng bộ.';
       for (const plate of group.plates) {
@@ -576,8 +633,19 @@ class BrowserFleetClient {
     }
 
     if (!this.hasCredentials(group, cred)) {
+      if (this.hasSnapshotForGroup.has(group.id)) {
+        const existingStatus = this.groupStatusMap.get(group.id);
+        const syncedCount = group.plates.filter((p) => this.vehicleMap.get(p)?.synced).length;
+        this.groupStatusMap.set(group.id, {
+          state: syncedCount === group.plates.length ? 'synced' : syncedCount > 0 ? 'partial' : 'pending',
+          message: `Dữ liệu đồng bộ lúc deploy (${syncedCount}/${group.plates.length} xe). Nhập mật khẩu bên dưới rồi bấm "Lưu & Đồng bộ" để cập nhật trực tiếp mỗi 30s.`,
+          lastCheckedAt: existingStatus?.lastCheckedAt ?? checkedAt,
+          syncedCount,
+        });
+        return;
+      }
       const msg =
-        'Chế độ GitHub Pages: Vào "Cài đặt cổng" để nhập tài khoản cổng định vị hoặc kết nối URL máy chủ Backend.';
+        'Chưa có thông tin đăng nhập trên trình duyệt. Nhập tài khoản bên dưới và bấm "Lưu & Đồng bộ".';
       for (const plate of group.plates) {
         this.vehicleMap.set(plate, {
           ...this.createBaseVehicle(group, plate),
@@ -842,12 +910,16 @@ class BrowserFleetClient {
   }
 
   async syncAll(): Promise<FleetStatusResponse> {
+    await this.ensureSnapshotLoaded();
     await Promise.all(FLEET_GROUPS.map((g) => this.syncSingleGroup(g)));
-    this.lastSyncAt = new Date().toISOString();
+    if (!this.lastSyncAt) {
+      this.lastSyncAt = new Date().toISOString();
+    }
     return this.getSnapshot();
   }
 
   async syncGroupById(groupId: FleetGroupId): Promise<FleetStatusResponse> {
+    await this.ensureSnapshotLoaded();
     const group = getGroupById(groupId);
     if (!group) throw new Error(`Nhóm xe không tồn tại: ${groupId}`);
     await this.syncSingleGroup(group);

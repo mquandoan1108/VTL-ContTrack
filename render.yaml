@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: conttrack-vn-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev --legacy-peer-deps
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: ALLOWED_ORIGINS
+        value: https://mquandoan1108.github.io
+      - key: CREDENTIAL_ENCRYPTION_KEY
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: API_ACCESS_KEY
+        sync: false

@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Globe, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, ExternalLink, Globe, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { FleetGroupId, FleetStatusResponse, SanitizedPortalAccount } from '../types/fleet';
 import { formatVnDateTime } from '../utils/formatters';
 import {
+  getConfiguredApiAccessKey,
   getConfiguredBackendUrl,
   getConnectionMode,
+  setConfiguredApiAccessKey,
   setConfiguredBackendUrl,
+  testBackendHealth,
   testPortalAccount,
   updatePortalAccount,
 } from '../services/fleetApi';
@@ -62,9 +65,11 @@ export function PortalSettingsView({
   const [busyId, setBusyId] = useState<FleetGroupId | null>(null);
   const [feedback, setFeedback] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
+  const [backendKeyInput, setBackendKeyInput] = useState(() => getConfiguredApiAccessKey());
   const [backendSaving, setBackendSaving] = useState(false);
-  const [backendFeedback, setBackendFeedback] = useState<string | null>(null);
+  const [backendFeedback, setBackendFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const connectionMode = getConnectionMode();
+  const [showBackendPanel, setShowBackendPanel] = useState(() => connectionMode === 'static');
 
   const updateField = (id: string, key: keyof AccountFormState, value: string) => {
     setForms((prev) => ({
@@ -145,14 +150,24 @@ export function PortalSettingsView({
     setBackendSaving(true);
     setBackendFeedback(null);
     try {
-      const saved = setConfiguredBackendUrl(nextUrl);
+      const trimmed = nextUrl.trim().replace(/\/+$/, '');
+      setConfiguredApiAccessKey(trimmed ? backendKeyInput : '');
+      if (trimmed) {
+        const probe = await testBackendHealth(trimmed);
+        if (!probe.ok) {
+          setBackendFeedback({ ok: false, text: probe.message });
+          return;
+        }
+      }
+      const saved = setConfiguredBackendUrl(trimmed);
       setBackendUrlInput(saved);
       await onBackendConfigChanged?.();
-      setBackendFeedback(
-        saved
-          ? `Đã kết nối tới máy chủ Backend: ${saved}`
-          : 'Đã chuyển về chế độ chạy trực tiếp trên trình duyệt (GitHub Pages / Static).',
-      );
+      setBackendFeedback({
+        ok: true,
+        text: saved
+          ? `Đã kết nối máy chủ Backend (${saved}) — Tự động đăng nhập 5 tài khoản.`
+          : 'Đã chuyển về chế độ dự phòng tĩnh trên trình duyệt.',
+      });
     } finally {
       setBackendSaving(false);
     }
@@ -168,57 +183,82 @@ export function PortalSettingsView({
             </h1>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
               {connectionMode === 'static'
-                ? 'Đang chạy ở chế độ trình duyệt tĩnh (GitHub Pages). Thông tin tài khoản được lưu cục bộ trên trình duyệt của bạn và đồng bộ trực tiếp tới CTMS, Adsun, Truc GPS.'
-                : 'Mật khẩu và token được mã hóa AES-256-GCM trên máy chủ và không bao giờ gửi xuống trình duyệt. Để trống ô mật khẩu nếu muốn giữ mật khẩu hiện tại.'}
+                ? 'Chưa kết nối máy chủ Backend (đang dùng bản snapshot tĩnh lúc deploy). Để cả 5 tài khoản tự động đăng nhập và đồng bộ đủ 25/25 xe theo thời gian thực trên GitHub Pages, hãy gắn URL máy chủ Backend bên dưới hoặc đặt biến VITE_API_BASE_URL trong GitHub Repository Variables.'
+                : 'Đã kết nối máy chủ Backend — cả 5 tài khoản tự động đăng nhập trên server (mật khẩu mã hóa AES-256-GCM, không gửi xuống trình duyệt). Để trống ô mật khẩu nếu muốn giữ mật khẩu hiện tại.'}
             </p>
           </div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 shrink-0">
-            <ShieldCheck className="w-4 h-4" />
-            <span>
-              {connectionMode === 'static'
-                ? 'Chế độ trình duyệt (GitHub Pages)'
-                : 'Lưu trữ mã hóa phía máy chủ'}
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+              <ShieldCheck className="w-4 h-4" />
+              <span>
+                {connectionMode === 'static'
+                  ? 'Chế độ tĩnh (chưa gắn Backend)'
+                  : 'Tự động đăng nhập Backend (5/5)'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBackendPanel((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5 text-blue-700" />
+              <span>URL Backend</span>
+              {showBackendPanel ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
           </div>
         </div>
 
         {/* Remote Backend URL configuration for GitHub Pages */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Globe className="w-4 h-4 text-blue-700 shrink-0" />
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                URL Máy chủ Backend (tùy chọn cho GitHub Pages)
-              </h2>
+        {showBackendPanel && (
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 text-blue-700 shrink-0" />
+                <h2 className="font-display text-sm font-bold text-slate-900">
+                  Kết nối Máy chủ Backend riêng (Cloud Run / Render / VPS)
+                </h2>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                {connectionMode === 'backend'
+                  ? 'Đang kết nối Backend API'
+                  : 'Chưa gắn Backend URL'}
+              </span>
             </div>
-            <span className="text-[11px] font-medium text-slate-500">
-              {connectionMode === 'backend'
-                ? 'Đang dùng Backend API'
-                : 'Đang dùng trình duyệt trực tiếp (CORS)'}
-            </span>
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Trên GitHub Pages, các cổng CTMS (19 xe), Adsun (2 xe) và Truc GPS (3 xe) có thể đồng
-            bộ trực tiếp từ trình duyệt. Nếu muốn đồng bộ thêm Viettel VTracking2 (xe 29E51730) và
-            tra cứu Google Maps AI, hãy nhập URL máy chủ chạy <code className="font-mono">server.ts</code>{' '}
-            (ví dụ Cloud Run / VPS).
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="url"
-              value={backendUrlInput}
-              onChange={(e) => setBackendUrlInput(e.target.value)}
-              placeholder="https://your-backend-server.run.app (để trống để chạy trực tiếp)"
-              className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
-            />
-            <div className="flex items-center gap-2 shrink-0">
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Deploy Backend bằng <code className="font-mono">Dockerfile</code> hoặc{' '}
+              <code className="font-mono">render.yaml</code> có sẵn trong repo, sau đó khai báo biến{' '}
+              <code className="font-mono">VITE_API_BASE_URL</code> trong GitHub Repository
+              Variables để GitHub Pages tự động kết nối cho mọi người dùng, hoặc dán URL thử nhanh
+              tại đây:
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input
+                type="url"
+                value={backendUrlInput}
+                onChange={(e) => setBackendUrlInput(e.target.value)}
+                placeholder="https://conttrack-vn-backend.onrender.com"
+                className="sm:col-span-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+              />
+              <input
+                type="password"
+                value={backendKeyInput}
+                onChange={(e) => setBackendKeyInput(e.target.value)}
+                placeholder="API Access Key (nếu có)"
+                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 disabled={backendSaving}
                 onClick={() => handleApplyBackendUrl(backendUrlInput)}
                 className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
               >
-                {backendSaving ? 'Đang áp dụng...' : 'Áp dụng URL'}
+                {backendSaving ? 'Đang kiểm tra...' : 'Kiểm tra & Kết nối Backend'}
               </button>
               {backendUrlInput && (
                 <button
@@ -231,11 +271,17 @@ export function PortalSettingsView({
                 </button>
               )}
             </div>
+            {backendFeedback && (
+              <p
+                className={`text-xs font-medium ${
+                  backendFeedback.ok ? 'text-emerald-700' : 'text-rose-700'
+                }`}
+              >
+                {backendFeedback.text}
+              </p>
+            )}
           </div>
-          {backendFeedback && (
-            <p className="text-xs font-medium text-emerald-700">{backendFeedback}</p>
-          )}
-        </div>
+        )}
 
         <div className="grid grid-cols-1 gap-4">
           {accounts.map((acc) => {
@@ -277,7 +323,13 @@ export function PortalSettingsView({
                     </a>
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                    {acc.hasPassword && (
+                      <span className="font-medium text-emerald-700">
+                        Đã đăng nhập tự động
+                      </span>
+                    )}
+                    {acc.hasPassword && <span className="text-slate-300">·</span>}
                     <span
                       className={`font-semibold ${
                         isHealthy ? 'text-emerald-700' : 'text-amber-700'
@@ -320,6 +372,7 @@ export function PortalSettingsView({
                         type="text"
                         value={form.companyCode}
                         onChange={(e) => updateField(acc.id, 'companyCode', e.target.value)}
+                        placeholder="Nhập mã công ty"
                         className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                       />
                     </div>
@@ -333,13 +386,14 @@ export function PortalSettingsView({
                       type="text"
                       value={form.username}
                       onChange={(e) => updateField(acc.id, 'username', e.target.value)}
+                      placeholder="Nhập tên đăng nhập"
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                     />
                   </div>
 
                   <div>
                     <label className="text-[11px] font-medium text-slate-600 block mb-1">
-                      Mật khẩu mới {acc.hasPassword ? '(đã lưu trên máy chủ)' : ''}
+                      Mật khẩu mới {acc.hasPassword ? '(đã lưu)' : ''}
                     </label>
                     <input
                       type="password"
@@ -361,7 +415,7 @@ export function PortalSettingsView({
                       placeholder={
                         acc.provider === 'vtracking2'
                           ? 'Dán Token API hoặc Cookie VTracking2'
-                          : 'Để trống nếu dùng đăng nhập chuẩn'
+                          : 'Tùy chọn (nếu có token)'
                       }
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                     />
