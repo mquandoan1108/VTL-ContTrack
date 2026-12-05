@@ -11,6 +11,7 @@ import { VehicleDetailDrawer } from './components/VehicleDetailDrawer';
 import { FleetTableView } from './components/FleetTableView';
 import { RouteHistoryView } from './components/RouteHistoryView';
 import { PortalSettingsView } from './components/PortalSettingsView';
+import { fetchFleetStatus, syncFleet } from './services/fleetApi';
 
 const SYNC_INTERVAL_SEC = 30;
 
@@ -45,12 +46,8 @@ export default function App() {
     setIsLoading(true);
     setErrorBanner(null);
     try {
-      const res = await fetch('/api/fleet/status');
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Không thể tải dữ liệu đội xe.');
-      }
-      setFleet(json as FleetStatusResponse);
+      const data = await fetchFleetStatus();
+      setFleet(data);
     } catch (err: any) {
       setErrorBanner(err?.message || 'Lỗi kết nối máy chủ điều phối.');
     } finally {
@@ -62,16 +59,8 @@ export default function App() {
     setIsSyncing(true);
     setErrorBanner(null);
     try {
-      const res = await fetch('/api/fleet/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Không thể đồng bộ dữ liệu định vị.');
-      }
-      setFleet(json as FleetStatusResponse);
+      const data = await syncFleet();
+      setFleet(data);
       setCountdownSec(SYNC_INTERVAL_SEC);
     } catch (err: any) {
       setErrorBanner(err?.message || 'Lỗi đồng bộ dữ liệu thời gian thực.');
@@ -231,6 +220,7 @@ export default function App() {
           <PortalSettingsView
             accounts={accounts}
             onFleetUpdated={(updated) => setFleet(updated)}
+            onBackendConfigChanged={loadInitialStatus}
           />
         )}
       </main>

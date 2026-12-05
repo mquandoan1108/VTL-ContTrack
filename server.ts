@@ -14,6 +14,19 @@ async function createServer() {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
 
+  // Allow cross-origin requests from GitHub Pages or external static frontends
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    return next();
+  });
+
   // Current fleet snapshot (triggers initial sync if never synced yet)
   app.get('/api/fleet/status', async (_req, res) => {
     try {

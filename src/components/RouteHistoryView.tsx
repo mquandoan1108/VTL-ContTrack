@@ -11,6 +11,7 @@ import {
   formatVnDateTime,
 } from '../utils/formatters';
 import { exportVehicleHistoryExcel } from '../utils/excelExport';
+import { fetchVehicleHistory } from '../services/fleetApi';
 import { FleetMap } from './FleetMap';
 
 interface RouteHistoryViewProps {
@@ -64,18 +65,7 @@ export function RouteHistoryView({
       try {
         const sDate = fromLocalInputValue(startStr);
         const eDate = fromLocalInputValue(endStr);
-        const params = new URLSearchParams({
-          startTime: sDate.toISOString(),
-          endTime: eDate.toISOString(),
-        });
-        const res = await fetch(
-          `/api/fleet/history/${encodeURIComponent(bksToLoad)}?${params.toString()}`,
-        );
-        const json = await res.json();
-        if (!res.ok) {
-          throw new Error(json?.error || 'Không tải được lịch sử hành trình.');
-        }
-        const data = json as VehicleHistoryResponse;
+        const data = await fetchVehicleHistory(bksToLoad, sDate, eDate);
         setHistoryData(data);
         if (data.points.length > 0) {
           setPlaybackIdx(data.points.length - 1);

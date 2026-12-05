@@ -16,6 +16,7 @@ import {
   getActivityTextColor,
   getVehiclePrimaryLocation,
 } from '../utils/formatters';
+import { lookupPlaceContext } from '../services/fleetApi';
 
 interface VehicleDetailDrawerProps {
   vehicle: ContainerVehicle | null;
@@ -60,21 +61,13 @@ export function VehicleDetailDrawer({
     setGroundingLoading(true);
     setGroundingError(null);
     try {
-      const res = await fetch('/api/maps/place-context', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bks: vehicle.bks,
-          lat: vehicle.lat,
-          lng: vehicle.lng,
-          address: vehicle.address,
-        }),
+      const data = await lookupPlaceContext({
+        bks: vehicle.bks,
+        lat: vehicle.lat,
+        lng: vehicle.lng,
+        address: vehicle.address,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Không tra cứu được thông tin Google Maps.');
-      }
-      setGroundingData(json as PlaceGroundingResponse);
+      setGroundingData(data);
     } catch (err: any) {
       setGroundingError(err?.message || 'Lỗi kết nối tra cứu địa điểm.');
     } finally {

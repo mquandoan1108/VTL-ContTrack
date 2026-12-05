@@ -1,11 +1,19 @@
-import { useState } from 'react';
-import { CheckCircle2, ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, ExternalLink, Globe, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { FleetGroupId, FleetStatusResponse, SanitizedPortalAccount } from '../types/fleet';
 import { formatVnDateTime } from '../utils/formatters';
+import {
+  getConfiguredBackendUrl,
+  getConnectionMode,
+  setConfiguredBackendUrl,
+  testPortalAccount,
+  updatePortalAccount,
+} from '../services/fleetApi';
 
 interface PortalSettingsViewProps {
   accounts: SanitizedPortalAccount[];
   onFleetUpdated: (data: FleetStatusResponse) => void;
+  onBackendConfigChanged?: () => Promise<void> | void;
 }
 
 interface AccountFormState {
@@ -15,7 +23,11 @@ interface AccountFormState {
   apiToken: string;
 }
 
-export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsViewProps) {
+export function PortalSettingsView({
+  accounts,
+  onFleetUpdated,
+  onBackendConfigChanged,
+}: PortalSettingsViewProps) {
   const [forms, setForms] = useState<Record<string, AccountFormState>>(() => {
     const init: Record<string, AccountFormState> = {};
     for (const acc of accounts) {
@@ -29,8 +41,30 @@ export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsV
     return init;
   });
 
+  useEffect(() => {
+    setForms((prev) => {
+      const next = { ...prev };
+      for (const acc of accounts) {
+        const existing = next[acc.id];
+        if (!existing || (!existing.password && !existing.apiToken)) {
+          next[acc.id] = {
+            companyCode: acc.companyCode,
+            username: acc.username,
+            password: existing?.password ?? '',
+            apiToken: existing?.apiToken ?? '',
+          };
+        }
+      }
+      return next;
+    });
+  }, [accounts]);
+
   const [busyId, setBusyId] = useState<FleetGroupId | null>(null);
   const [feedback, setFeedback] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [backendUrlInput, setBackendUrlInput] = useState(() => getConfiguredBackendUrl());
+  const [backendSaving, setBackendSaving] = useState(false);
+  const [backendFeedback, setBackendFeedback] = useState<string | null>(null);
+  const connectionMode = getConnectionMode();
 
   const updateField = (id: string, key: keyof AccountFormState, value: string) => {
     setForms((prev) => ({
@@ -54,21 +88,12 @@ export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsV
     setFeedback((prev) => ({ ...prev, [acc.id]: { ok: true, text: 'Đang kiểm tra kết nối...' } }));
 
     try {
-      const res = await fetch(`/api/accounts/${encodeURIComponent(acc.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          companyCode: form.companyCode,
-          username: form.username,
-          password: form.password || undefined,
-          apiToken: form.apiToken || undefined,
-        }),
+      const nextFleet = await updatePortalAccount(acc.id, {
+        companyCode: form.companyCode,
+        username: form.username,
+        password: form.password || undefined,
+        apiToken: form.apiToken || undefined,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Không thể lưu và kiểm tra tài khoản.');
-      }
-      const nextFleet = json as FleetStatusResponse;
       onFleetUpdated(nextFleet);
       const updatedAcc = nextFleet.accounts.find((a) => a.id === acc.id);
       setFeedback((prev) => ({
@@ -96,14 +121,7 @@ export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsV
   const handleTestOnly = async (acc: SanitizedPortalAccount) => {
     setBusyId(acc.id);
     try {
-      const res = await fetch(`/api/accounts/${encodeURIComponent(acc.id)}/test`, {
-        method: 'POST',
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json?.error || 'Kiểm tra kết nối thất bại.');
-      }
-      const nextFleet = json as FleetStatusResponse;
+      const nextFleet = await testPortalAccount(acc.id);
       onFleetUpdated(nextFleet);
       const updatedAcc = nextFleet.accounts.find((a) => a.id === acc.id);
       setFeedback((prev) => ({
@@ -123,6 +141,23 @@ export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsV
     }
   };
 
+  const handleApplyBackendUrl = async (nextUrl: string) => {
+    setBackendSaving(true);
+    setBackendFeedback(null);
+    try {
+      const saved = setConfiguredBackendUrl(nextUrl);
+      setBackendUrlInput(saved);
+      await onBackendConfigChanged?.();
+      setBackendFeedback(
+        saved
+          ? `Đã kết nối tới máy chủ Backend: ${saved}`
+          : 'Đã chuyển về chế độ chạy trực tiếp trên trình duyệt (GitHub Pages / Static).',
+      );
+    } finally {
+      setBackendSaving(false);
+    }
+  };
+
   return (
     <div className="h-full overflow-y-auto bg-slate-50 p-4 lg:p-6">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -132,14 +167,74 @@ export function PortalSettingsView({ accounts, onFleetUpdated }: PortalSettingsV
               Cấu hình & Trạng thái 5 Tài khoản Định vị
             </h1>
             <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-              Mật khẩu và token được mã hóa AES-256-GCM trên máy chủ và không bao giờ gửi xuống trình
-              duyệt. Để trống ô mật khẩu nếu muốn giữ mật khẩu hiện tại.
+              {connectionMode === 'static'
+                ? 'Đang chạy ở chế độ trình duyệt tĩnh (GitHub Pages). Thông tin tài khoản được lưu cục bộ trên trình duyệt của bạn và đồng bộ trực tiếp tới CTMS, Adsun, Truc GPS.'
+                : 'Mật khẩu và token được mã hóa AES-256-GCM trên máy chủ và không bao giờ gửi xuống trình duyệt. Để trống ô mật khẩu nếu muốn giữ mật khẩu hiện tại.'}
             </p>
           </div>
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 shrink-0">
             <ShieldCheck className="w-4 h-4" />
-            <span>Lưu trữ mã hóa phía máy chủ</span>
+            <span>
+              {connectionMode === 'static'
+                ? 'Chế độ trình duyệt (GitHub Pages)'
+                : 'Lưu trữ mã hóa phía máy chủ'}
+            </span>
           </div>
+        </div>
+
+        {/* Remote Backend URL configuration for GitHub Pages */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-blue-700 shrink-0" />
+              <h2 className="font-display text-sm font-bold text-slate-900">
+                URL Máy chủ Backend (tùy chọn cho GitHub Pages)
+              </h2>
+            </div>
+            <span className="text-[11px] font-medium text-slate-500">
+              {connectionMode === 'backend'
+                ? 'Đang dùng Backend API'
+                : 'Đang dùng trình duyệt trực tiếp (CORS)'}
+            </span>
+          </div>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Trên GitHub Pages, các cổng CTMS (19 xe), Adsun (2 xe) và Truc GPS (3 xe) có thể đồng
+            bộ trực tiếp từ trình duyệt. Nếu muốn đồng bộ thêm Viettel VTracking2 (xe 29E51730) và
+            tra cứu Google Maps AI, hãy nhập URL máy chủ chạy <code className="font-mono">server.ts</code>{' '}
+            (ví dụ Cloud Run / VPS).
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={backendUrlInput}
+              onChange={(e) => setBackendUrlInput(e.target.value)}
+              placeholder="https://your-backend-server.run.app (để trống để chạy trực tiếp)"
+              className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={backendSaving}
+                onClick={() => handleApplyBackendUrl(backendUrlInput)}
+                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+              >
+                {backendSaving ? 'Đang áp dụng...' : 'Áp dụng URL'}
+              </button>
+              {backendUrlInput && (
+                <button
+                  type="button"
+                  disabled={backendSaving}
+                  onClick={() => handleApplyBackendUrl('')}
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                >
+                  Xóa URL
+                </button>
+              )}
+            </div>
+          </div>
+          {backendFeedback && (
+            <p className="text-xs font-medium text-emerald-700">{backendFeedback}</p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-4">
