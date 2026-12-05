@@ -6,7 +6,7 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
-    base: './',
+    base: '/VTL-ContTrack/',
     plugins: [
       react(),
       tailwindcss(),
