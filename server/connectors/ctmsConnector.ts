@@ -8,6 +8,14 @@ import type {
 } from '../../src/types/fleet.js';
 import type { StoredPortalCredential } from '../credentialStore.js';
 import { normalizePlate } from '../fleetCatalog.js';
+import {
+  dedupeAndSortHistoryPoints,
+  formatHistorySummaryMessage,
+  MAX_HISTORY_POINTS,
+  runWithConcurrency,
+  smartDownsampleHistoryPoints,
+  splitDateRangeIntoSlices,
+} from '../../src/utils/historySampling.js';
 
 const CTMS_LOGIN_URL = 'https://slt.ctms.vn/Eup_Login_SOAP/Eup_Login_SOAP';
 const CTMS_REALTIME_URL = 'https://slt.ctms.vn/Eup_RealTime_SOAP/Eup_RealTime_SOAP';
@@ -349,78 +357,75 @@ export async function fetchCtmsHistory(
     };
   }
 
-  const res = await postCtms(
-    CTMS_STATS_URL,
-    {
-      MethodName: 'GetHistoryTrack',
-      custImid: session.custImid,
-      Cust_IMID: session.custImid,
-      Cust_ID: session.custId,
-      Team_ID: session.teamId,
-      teamId: session.teamId,
-      SESSION_ID: session.sessionId,
-      Car_Unicode: carMeta.unicode,
-      StartTime: formatCtmsDateTime(startDate),
-      EndTime: formatCtmsDateTime(endDate),
-      BackUp_Data: null,
-      isCassandra: false,
-    },
-    18000,
-  );
+  const slices = splitDateRangeIntoSlices(startDate, endDate, 7 * 24 * 60 * 60 * 1000);
+  const sliceResults = await runWithConcurrency(slices, 3, async (slice) => {
+    const res = await postCtms(
+      CTMS_STATS_URL,
+      {
+        MethodName: 'GetHistoryTrack',
+        custImid: session.custImid,
+        Cust_IMID: session.custImid,
+        Cust_ID: session.custId,
+        Team_ID: session.teamId,
+        teamId: session.teamId,
+        SESSION_ID: session.sessionId,
+        Car_Unicode: carMeta.unicode,
+        StartTime: formatCtmsDateTime(slice.start),
+        EndTime: formatCtmsDateTime(slice.end),
+        BackUp_Data: null,
+        isCassandra: false,
+      },
+      25000,
+    );
+    return res;
+  });
 
-  if (res?.status !== 1 || !Array.isArray(res?.result)) {
+  const anySucceeded = sliceResults.some((res) => res?.status === 1 && Array.isArray(res?.result));
+  if (!anySucceeded) {
+    const firstErr = sliceResults.find((res) => res?.error)?.error;
     return {
       available: false,
-      message: res?.error || 'CTMS chưa trả về dữ liệu hành trình trong khoảng thời gian này.',
+      message: firstErr || 'CTMS chưa trả về dữ liệu hành trình trong khoảng thời gian này.',
       points: [],
       segments: [],
     };
   }
 
-  const rawPoints = res.result as any[];
   const validPoints: RouteHistoryPoint[] = [];
-  for (const row of rawPoints) {
-    let lat = Number(row.Log_GISY);
-    let lng = Number(row.Log_GISX);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-    if (Math.abs(lat) > 90) lat = lat / 1e6;
-    if (Math.abs(lng) > 180) lng = lng / 1e6;
-    if (Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) continue;
+  for (const res of sliceResults) {
+    if (res?.status !== 1 || !Array.isArray(res?.result)) continue;
+    for (const row of res.result as any[]) {
+      let lat = Number(row.Log_GISY);
+      let lng = Number(row.Log_GISX);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      if (Math.abs(lat) > 90) lat = lat / 1e6;
+      if (Math.abs(lng) > 180) lng = lng / 1e6;
+      if (Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) continue;
 
-    const speed =
-      row.Log_Speed !== null && row.Log_Speed !== undefined ? Number(row.Log_Speed) : null;
-    const mapped = mapCtmsStatus(row.CarStatus, speed, null);
+      const speed =
+        row.Log_Speed !== null && row.Log_Speed !== undefined ? Number(row.Log_Speed) : null;
+      const mapped = mapCtmsStatus(row.CarStatus, speed, null);
 
-    validPoints.push({
-      lat,
-      lng,
-      timestamp: parseCtmsTimestamp(row.Log_DTime) || '',
-      speedKmh: Number.isFinite(speed) ? speed : null,
-      headingDeg:
-        row.Log_Direct !== null && row.Log_Direct !== undefined ? Number(row.Log_Direct) : null,
-      address: row.Address ? String(row.Address).trim() : null,
-      statusLabel: mapped.label,
-      engineOn: speed !== null && speed > 0 ? true : null,
-    });
+      validPoints.push({
+        lat,
+        lng,
+        timestamp: parseCtmsTimestamp(row.Log_DTime) || '',
+        speedKmh: Number.isFinite(speed) ? speed : null,
+        headingDeg:
+          row.Log_Direct !== null && row.Log_Direct !== undefined ? Number(row.Log_Direct) : null,
+        address: row.Address ? String(row.Address).trim() : null,
+        statusLabel: mapped.label,
+        engineOn: speed !== null && speed > 0 ? true : null,
+      });
+    }
   }
 
-  // Downsample gently if massive (>1200 points) while keeping first, last, and motion changes
-  const points =
-    validPoints.length > 1200
-      ? validPoints.filter(
-          (_, idx) =>
-            idx === 0 ||
-            idx === validPoints.length - 1 ||
-            idx % Math.ceil(validPoints.length / 1000) === 0,
-        )
-      : validPoints;
+  const sortedPoints = dedupeAndSortHistoryPoints(validPoints);
+  const points = smartDownsampleHistoryPoints(sortedPoints, MAX_HISTORY_POINTS);
 
   return {
     available: true,
-    message:
-      points.length > 0
-        ? `Tải thành công ${validPoints.length} điểm hành trình từ CTMS.`
-        : 'Xe không có bản ghi di chuyển trong khoảng thời gian đã chọn.',
+    message: formatHistorySummaryMessage('CTMS', sortedPoints.length, points.length),
     points,
     segments: [],
   };

@@ -132,7 +132,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-50 text-slate-900 overflow-hidden">
+    <div className="h-screen w-screen flex flex-col bg-[#faf8f8] text-stone-900 overflow-hidden">
       <TopBar
         activeView={activeView}
         onSelectView={setActiveView}
@@ -144,13 +144,13 @@ export default function App() {
       {errorBanner && (
         <div
           role="alert"
-          className="bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs text-rose-800 flex items-center justify-between gap-3 shrink-0"
+          className="bg-[#FDF2F4] border-b border-[#EED0D6] px-4 py-2 text-xs text-[#7D1128] flex items-center justify-between gap-3 shrink-0"
         >
           <span>{errorBanner}</span>
           <button
             type="button"
             onClick={() => setErrorBanner(null)}
-            className="text-rose-900 underline font-medium cursor-pointer"
+            className="px-2 py-0.5 rounded text-[#7D1128] hover:bg-[#F9E4E8] underline font-medium transition-colors duration-150 cursor-pointer"
           >
             Đóng
           </button>
@@ -213,6 +213,9 @@ export default function App() {
             vehicles={vehicles}
             accounts={accounts}
             initialBks={historyTargetBks}
+            onFleetUpdated={(updated) => setFleet(updated)}
+            onBackendConfigChanged={loadInitialStatus}
+            onOpenSettings={() => setActiveView('settings')}
           />
         )}
 

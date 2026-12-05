@@ -174,14 +174,14 @@ export function PortalSettingsView({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 p-4 lg:p-6">
+    <div className="h-full overflow-y-auto bg-[#faf8f8] p-4 lg:p-6">
       <div className="max-w-5xl mx-auto space-y-5">
-        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="bg-white border border-[#e7e2e3] rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h1 className="font-display text-lg font-bold text-slate-900">
+            <h1 className="font-display text-lg font-bold text-stone-900">
               Cấu hình & Trạng thái 5 Tài khoản Định vị
             </h1>
-            <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+            <p className="text-xs text-stone-600 mt-1 leading-relaxed">
               {connectionMode === 'static'
                 ? 'Chưa kết nối máy chủ Backend (đang dùng bản snapshot tĩnh lúc deploy). Để cả 5 tài khoản tự động đăng nhập và đồng bộ đủ 25/25 xe theo thời gian thực trên GitHub Pages, hãy gắn URL máy chủ Backend bên dưới hoặc đặt biến VITE_API_BASE_URL trong GitHub Repository Variables.'
                 : 'Đã kết nối máy chủ Backend — cả 5 tài khoản tự động đăng nhập trên server (mật khẩu mã hóa AES-256-GCM, không gửi xuống trình duyệt). Để trống ô mật khẩu nếu muốn giữ mật khẩu hiện tại.'}
@@ -199,9 +199,9 @@ export function PortalSettingsView({
             <button
               type="button"
               onClick={() => setShowBackendPanel((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stone-100 hover:bg-[#FDF2F4] text-xs font-medium text-stone-700 hover:text-[#7D1128] transition-colors duration-150 cursor-pointer"
             >
-              <Globe className="w-3.5 h-3.5 text-blue-700" />
+              <Globe className="w-3.5 h-3.5 text-[#7D1128]" />
               <span>URL Backend</span>
               {showBackendPanel ? (
                 <ChevronUp className="w-3.5 h-3.5" />
@@ -214,21 +214,21 @@ export function PortalSettingsView({
 
         {/* Remote Backend URL configuration for GitHub Pages */}
         {showBackendPanel && (
-          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+          <div className="bg-white border border-[#e7e2e3] rounded-xl p-5 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-blue-700 shrink-0" />
-                <h2 className="font-display text-sm font-bold text-slate-900">
+                <Globe className="w-4 h-4 text-[#7D1128] shrink-0" />
+                <h2 className="font-display text-sm font-bold text-stone-900">
                   Kết nối Máy chủ Backend riêng (Cloud Run / Render / VPS)
                 </h2>
               </div>
-              <span className="text-[11px] font-medium text-slate-500">
+              <span className="text-[11px] font-medium text-stone-500">
                 {connectionMode === 'backend'
                   ? 'Đang kết nối Backend API'
                   : 'Chưa gắn Backend URL'}
               </span>
             </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
+            <p className="text-xs text-stone-600 leading-relaxed">
               Deploy Backend bằng <code className="font-mono">Dockerfile</code> hoặc{' '}
               <code className="font-mono">render.yaml</code> có sẵn trong repo, sau đó khai báo biến{' '}
               <code className="font-mono">VITE_API_BASE_URL</code> trong GitHub Repository
@@ -241,14 +241,14 @@ export function PortalSettingsView({
                 value={backendUrlInput}
                 onChange={(e) => setBackendUrlInput(e.target.value)}
                 placeholder="https://conttrack-vn-backend.onrender.com"
-                className="sm:col-span-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                className="sm:col-span-2 px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
               />
               <input
                 type="password"
                 value={backendKeyInput}
                 onChange={(e) => setBackendKeyInput(e.target.value)}
                 placeholder="API Access Key (nếu có)"
-                className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                className="px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -256,7 +256,7 @@ export function PortalSettingsView({
                 type="button"
                 disabled={backendSaving}
                 onClick={() => handleApplyBackendUrl(backendUrlInput)}
-                className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#7D1128] text-white text-xs font-medium hover:bg-[#610D1F] active:bg-[#4C0917] disabled:opacity-60 transition-colors duration-150 cursor-pointer"
               >
                 {backendSaving ? 'Đang kiểm tra...' : 'Kiểm tra & Kết nối Backend'}
               </button>
@@ -265,7 +265,7 @@ export function PortalSettingsView({
                   type="button"
                   disabled={backendSaving}
                   onClick={() => handleApplyBackendUrl('')}
-                  className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                  className="px-3 py-2 rounded-lg bg-white border border-[#e7e2e3] text-xs font-medium text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] hover:border-[#E2BCC4] disabled:opacity-60 transition-colors duration-150 cursor-pointer"
                 >
                   Xóa URL
                 </button>
@@ -298,25 +298,25 @@ export function PortalSettingsView({
             return (
               <section
                 key={acc.id}
-                className="bg-white border border-slate-200 rounded-xl p-5 space-y-4"
+                className="bg-white border border-[#e7e2e3] rounded-xl p-5 space-y-4"
               >
                 {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-100">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-stone-100">
                   <div className="flex items-center gap-2.5">
                     <span
                       aria-hidden="true"
                       className="w-3 h-3 rounded-full shrink-0"
                       style={{ backgroundColor: acc.colorHex }}
                     />
-                    <h2 className="font-display text-base font-bold text-slate-900">
+                    <h2 className="font-display text-base font-bold text-stone-900">
                       {acc.name}
                     </h2>
-                    <span className="text-xs text-slate-500">· {acc.providerLabel}</span>
+                    <span className="text-xs text-stone-500">· {acc.providerLabel}</span>
                     <a
                       href={acc.portalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-blue-700 hover:underline ml-1"
+                      className="inline-flex items-center gap-1 text-xs text-[#7D1128] hover:text-[#610D1F] hover:underline ml-1 transition-colors"
                     >
                       <span>Mở cổng</span>
                       <ExternalLink className="w-3 h-3" />
@@ -329,7 +329,7 @@ export function PortalSettingsView({
                         Đã đăng nhập tự động
                       </span>
                     )}
-                    {acc.hasPassword && <span className="text-slate-300">·</span>}
+                    {acc.hasPassword && <span className="text-stone-300">·</span>}
                     <span
                       className={`font-semibold ${
                         isHealthy ? 'text-emerald-700' : 'text-amber-700'
@@ -337,8 +337,8 @@ export function PortalSettingsView({
                     >
                       {acc.syncedCount}/{acc.plates.length} xe đã đồng bộ
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span className="text-slate-500">
+                    <span className="text-stone-300">·</span>
+                    <span className="text-stone-500">
                       Kiểm tra: {formatVnDateTime(acc.lastCheckedAt)}
                     </span>
                   </div>
@@ -356,16 +356,16 @@ export function PortalSettingsView({
                 </div>
 
                 {/* Assigned 25-fleet BKS list */}
-                <div className="text-xs text-slate-600">
-                  <span className="font-medium text-slate-700">Danh sách BKS ({acc.plates.length} xe): </span>
-                  <span className="font-mono text-slate-800">{acc.plates.join(', ')}</span>
+                <div className="text-xs text-stone-600">
+                  <span className="font-medium text-stone-700">Danh sách BKS ({acc.plates.length} xe): </span>
+                  <span className="font-mono text-stone-800">{acc.plates.join(', ')}</span>
                 </div>
 
                 {/* Form inputs */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                   {acc.provider === 'ctms' && (
                     <div>
-                      <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                      <label className="text-[11px] font-medium text-stone-600 block mb-1">
                         Mã công ty (CoName)
                       </label>
                       <input
@@ -373,13 +373,13 @@ export function PortalSettingsView({
                         value={form.companyCode}
                         onChange={(e) => updateField(acc.id, 'companyCode', e.target.value)}
                         placeholder="Nhập mã công ty"
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                        className="w-full px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
                       />
                     </div>
                   )}
 
                   <div>
-                    <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                    <label className="text-[11px] font-medium text-stone-600 block mb-1">
                       Tên đăng nhập
                     </label>
                     <input
@@ -387,12 +387,12 @@ export function PortalSettingsView({
                       value={form.username}
                       onChange={(e) => updateField(acc.id, 'username', e.target.value)}
                       placeholder="Nhập tên đăng nhập"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                      className="w-full px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                    <label className="text-[11px] font-medium text-stone-600 block mb-1">
                       Mật khẩu mới {acc.hasPassword ? '(đã lưu)' : ''}
                     </label>
                     <input
@@ -400,12 +400,12 @@ export function PortalSettingsView({
                       value={form.password}
                       onChange={(e) => updateField(acc.id, 'password', e.target.value)}
                       placeholder={acc.hasPassword ? '•••••••• (giữ nguyên nếu trống)' : 'Nhập mật khẩu'}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                      className="w-full px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
                     />
                   </div>
 
                   <div className={acc.provider === 'ctms' ? '' : 'lg:col-span-2'}>
-                    <label className="text-[11px] font-medium text-slate-600 block mb-1">
+                    <label className="text-[11px] font-medium text-stone-600 block mb-1">
                       API Token / Cookie phiên (tùy chọn{acc.hasApiToken ? ' · đã lưu' : ''})
                     </label>
                     <input
@@ -417,7 +417,7 @@ export function PortalSettingsView({
                           ? 'Dán Token API hoặc Cookie VTracking2'
                           : 'Tùy chọn (nếu có token)'
                       }
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                      className="w-full px-3 py-2 bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-xs font-mono text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors"
                     />
                   </div>
                 </div>
@@ -441,7 +441,7 @@ export function PortalSettingsView({
                       type="button"
                       onClick={() => handleTestOnly(acc)}
                       disabled={isBusy}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white border border-[#e7e2e3] text-xs font-medium text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] hover:border-[#E2BCC4] disabled:opacity-60 transition-colors duration-150 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
                       <span>Kiểm tra lại</span>
@@ -450,7 +450,7 @@ export function PortalSettingsView({
                       type="button"
                       onClick={() => handleSaveAndTest(acc)}
                       disabled={isBusy}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#7D1128] text-white text-xs font-medium hover:bg-[#610D1F] active:bg-[#4C0917] disabled:opacity-60 transition-colors duration-150 cursor-pointer"
                     >
                       <span>Lưu & Đồng bộ</span>
                     </button>

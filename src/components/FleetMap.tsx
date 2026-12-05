@@ -187,7 +187,7 @@ export function FleetMap({
       source: ROUTE_SOURCE_ID,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': overlay.color || '#1d4ed8',
+        'line-color': overlay.color || '#7D1128',
         'line-width': 4,
         'line-opacity': 0.95,
       },
@@ -201,7 +201,7 @@ export function FleetMap({
       el.style.cssText =
         'display:flex;flex-direction:column;align-items:center;pointer-events:auto;cursor:pointer;';
       el.innerHTML = `
-        <span style="background:#0f172a;color:#fff;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;margin-bottom:3px;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,0.25);">${labelText}</span>
+        <span style="background:#7D1128;color:#fff;font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;margin-bottom:3px;white-space:nowrap;box-shadow:0 2px 6px rgba(80,14,28,0.28);">${labelText}</span>
         <span style="width:14px;height:14px;border-radius:9999px;background:${bg};border:2.5px solid #fff;box-shadow:0 2px 6px rgba(15,23,42,0.35);"></span>
       `;
       return el;
@@ -360,9 +360,9 @@ export function FleetMap({
       };`;
       el.innerHTML = `
         <div style="
-          background:${isSelected ? '#0f172a' : '#ffffff'};
-          color:${isSelected ? '#ffffff' : '#0f172a'};
-          border:1.5px solid ${isSelected ? '#0f172a' : v.groupColor};
+          background:${isSelected ? '#7D1128' : '#ffffff'};
+          color:${isSelected ? '#ffffff' : '#1c1917'};
+          border:1.5px solid ${isSelected ? '#7D1128' : v.groupColor};
           border-radius:6px;
           padding:2px 6px;
           font-family:'JetBrains Mono',monospace;
@@ -372,8 +372,8 @@ export function FleetMap({
           white-space:nowrap;
           box-shadow:${
             isSelected
-              ? '0 4px 12px rgba(15,23,42,0.32)'
-              : '0 2px 6px rgba(15,23,42,0.18)'
+              ? '0 4px 12px rgba(125,17,40,0.34)'
+              : '0 2px 6px rgba(28,25,23,0.16)'
           };
           display:flex;
           align-items:center;
@@ -515,7 +515,7 @@ export function FleetMap({
     if (!playbackMarkerRef.current) {
       const el = document.createElement('div');
       el.style.cssText =
-        'width:18px;height:18px;border-radius:9999px;background:#0f172a;border:3px solid #ffffff;box-shadow:0 2px 10px rgba(15,23,42,0.45);';
+        'width:18px;height:18px;border-radius:9999px;background:#7D1128;border:3px solid #ffffff;box-shadow:0 2px 10px rgba(125,17,40,0.45);';
       playbackMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
         .setLngLat([pt.lng, pt.lat])
         .addTo(map);
@@ -555,12 +555,12 @@ export function FleetMap({
       <div ref={containerRef} className="w-full h-full" />
 
       {mapError && (
-        <div className="absolute inset-x-4 top-20 z-30 max-w-md mx-auto bg-white border border-rose-200 rounded-lg px-4 py-3 text-xs text-rose-800 shadow-md">
+        <div className="absolute inset-x-4 top-20 z-30 max-w-md mx-auto bg-white border border-[#EED0D6] rounded-lg px-4 py-3 text-xs text-[#7D1128] shadow-md">
           {mapError}
         </div>
       )}
 
-      {/* Goong-style Right Control Stack (collapsed by default, opens on click) */}
+      {/* Right Control Stack (collapsed by default, opens on click) */}
       <div className="absolute bottom-5 right-3 z-20 flex flex-col items-end gap-2">
         {controlsOpen && (
           <div className="flex flex-col items-end gap-2 animate-[fadeIn_150ms_ease-out]">
@@ -568,15 +568,15 @@ export function FleetMap({
             <div
               role="group"
               aria-label="Chế độ hiển thị bản đồ"
-              className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg p-1 shadow-md flex items-center gap-1"
+              className="bg-white/95 backdrop-blur-sm border border-[#e7e2e3] rounded-lg p-1 shadow-md flex items-center gap-1"
             >
               <button
                 type="button"
                 onClick={() => handleToggleMapMode('street')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                   mapMode === 'street'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
+                    ? 'bg-[#7D1128] text-white hover:bg-[#610D1F]'
+                    : 'text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5" />
@@ -585,10 +585,10 @@ export function FleetMap({
               <button
                 type="button"
                 onClick={() => handleToggleMapMode('satellite')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                   mapMode === 'satellite'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
+                    ? 'bg-[#7D1128] text-white hover:bg-[#610D1F]'
+                    : 'text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
                 }`}
               >
                 <span>Vệ tinh</span>
@@ -596,13 +596,13 @@ export function FleetMap({
             </div>
 
             {/* Fit all + Compass + Zoom +/- */}
-            <div className="flex flex-col bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg shadow-md overflow-hidden">
+            <div className="flex flex-col bg-white/95 backdrop-blur-sm border border-[#e7e2e3] rounded-lg shadow-md overflow-hidden">
               <button
                 type="button"
                 onClick={handleFitAll}
                 title={historyOverlay ? 'Toàn tuyến hành trình' : 'Về toàn đội xe'}
                 aria-label={historyOverlay ? 'Toàn tuyến hành trình' : 'Về toàn đội xe'}
-                className="w-9 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 border-b border-slate-200 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] border-b border-[#e7e2e3] transition-colors duration-150 cursor-pointer"
               >
                 <LocateFixed className="w-4 h-4" />
               </button>
@@ -611,7 +611,7 @@ export function FleetMap({
                 onClick={() => mapRef.current?.resetNorth({ duration: 300 })}
                 title="Xoay hướng Bắc"
                 aria-label="Xoay hướng Bắc"
-                className="w-9 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 border-b border-slate-200 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] border-b border-[#e7e2e3] transition-colors duration-150 cursor-pointer"
               >
                 <Compass
                   className="w-4 h-4 transition-transform"
@@ -623,7 +623,7 @@ export function FleetMap({
                 onClick={() => mapRef.current?.zoomIn({ duration: 220 })}
                 title="Phóng to"
                 aria-label="Phóng to"
-                className="w-9 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 border-b border-slate-200 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] border-b border-[#e7e2e3] transition-colors duration-150 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -632,7 +632,7 @@ export function FleetMap({
                 onClick={() => mapRef.current?.zoomOut({ duration: 220 })}
                 title="Thu nhỏ"
                 aria-label="Thu nhỏ"
-                className="w-9 h-9 flex items-center justify-center text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128] transition-colors duration-150 cursor-pointer"
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -646,10 +646,10 @@ export function FleetMap({
           aria-expanded={controlsOpen}
           aria-label={controlsOpen ? 'Ẩn công cụ bản đồ' : 'Mở công cụ bản đồ'}
           title={controlsOpen ? 'Ẩn công cụ bản đồ' : 'Công cụ bản đồ'}
-          className={`w-10 h-10 rounded-xl border shadow-md flex items-center justify-center transition-colors cursor-pointer ${
+          className={`w-10 h-10 rounded-xl border shadow-md flex items-center justify-center transition-colors duration-150 cursor-pointer ${
             controlsOpen
-              ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
-              : 'bg-white/95 backdrop-blur-sm text-slate-700 border-slate-200 hover:bg-slate-50 hover:text-slate-950'
+              ? 'bg-[#7D1128] text-white border-[#7D1128] hover:bg-[#610D1F]'
+              : 'bg-white/95 backdrop-blur-sm text-stone-700 border-[#e7e2e3] hover:bg-[#FDF2F4] hover:text-[#7D1128] hover:border-[#E2BCC4]'
           }`}
         >
           {controlsOpen ? (
@@ -663,9 +663,9 @@ export function FleetMap({
       {/* Bottom 5-group color legend (hidden in history mode) */}
       {!historyOverlay && (
         <div
-          className={`hidden md:block absolute bottom-6 ${legendOffsetLeftClass} z-10 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-lg px-3.5 py-2 shadow-md transition-all duration-200`}
+          className={`hidden md:block absolute bottom-6 ${legendOffsetLeftClass} z-10 bg-white/95 backdrop-blur-sm border border-[#e7e2e3] rounded-lg px-3.5 py-2 shadow-md transition-all duration-200`}
         >
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-700 tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-stone-700 tabular-nums">
             {accounts.map((acc) => (
               <div key={acc.id} className="flex items-center gap-1.5">
                 <span
@@ -673,8 +673,8 @@ export function FleetMap({
                   className="w-2.5 h-2.5 rounded-full shrink-0"
                   style={{ backgroundColor: acc.colorHex }}
                 />
-                <span className="font-medium text-slate-800">{acc.name}</span>
-                <span className="text-slate-500">
+                <span className="font-medium text-stone-800">{acc.name}</span>
+                <span className="text-stone-500">
                   ({acc.syncedCount}/{acc.plates.length})
                 </span>
               </div>

@@ -16,6 +16,15 @@ import type {
   VehicleActivityState,
   VehicleHistoryResponse,
 } from '../types/fleet';
+import {
+  dedupeAndSortHistoryPoints,
+  formatHistorySummaryMessage,
+  MAX_HISTORY_POINTS,
+  MAX_HISTORY_RANGE_MS,
+  runWithConcurrency,
+  smartDownsampleHistoryPoints,
+  splitDateRangeIntoSlices,
+} from '../utils/historySampling';
 
 export interface BrowserPortalCredential {
   id: FleetGroupId;
@@ -932,11 +941,22 @@ class BrowserFleetClient {
     startDate: Date,
     endDate: Date,
   ): Promise<VehicleHistoryResponse> {
+    await this.ensureSnapshotLoaded();
     const plate = normalizePlate(bksInput);
     const group = findGroupByPlate(plate);
     if (!group) {
       throw new Error(`Biển kiểm soát ${bksInput} không thuộc danh sách 25 xe Cont theo dõi.`);
     }
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      throw new Error('Định dạng thời gian không hợp lệ.');
+    }
+    if (startDate >= endDate) {
+      throw new Error('Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.');
+    }
+    if (endDate.getTime() - startDate.getTime() > MAX_HISTORY_RANGE_MS) {
+      throw new Error('Khoảng thời gian tra cứu hành trình tối đa là 31 ngày (1 tháng).');
+    }
+
     const cred = this.getCred(group.id);
 
     const empty = (message: string): VehicleHistoryResponse => ({
@@ -954,13 +974,13 @@ class BrowserFleetClient {
 
     if (group.provider === 'vtracking2') {
       return empty(
-        'Viettel VTracking2 yêu cầu máy chủ Backend (CORS/Cookie). Vào Cài đặt cổng để nhập URL máy chủ Backend.',
+        'Viettel VTracking2 yêu cầu máy chủ Backend (CORS/Cookie). Vui lòng gắn URL máy chủ Backend ngay bên dưới để tra cứu hành trình.',
       );
     }
 
     if (!this.hasCredentials(group, cred)) {
       return empty(
-        'Chưa nhập tài khoản cổng định vị trong Cài đặt cổng để tải lịch sử hành trình trên trình duyệt.',
+        'Chưa có tài khoản cổng định vị trên trình duyệt. Bạn có thể gắn URL Backend hoặc đăng nhập nhanh ngay bên dưới.',
       );
     }
 
@@ -970,61 +990,63 @@ class BrowserFleetClient {
         const carMeta = session.carUnicodeByPlate.get(plate);
         if (!carMeta) return empty(`Không tìm thấy xe ${plate} trên tài khoản CTMS.`);
 
-        const res = await this.postCtms(
-          CTMS_STATS_URL,
-          {
-            MethodName: 'GetHistoryTrack',
-            custImid: session.custImid,
-            Cust_IMID: session.custImid,
-            Cust_ID: session.custId,
-            Team_ID: session.teamId,
-            teamId: session.teamId,
-            SESSION_ID: session.sessionId,
-            Car_Unicode: carMeta.unicode,
-            StartTime: formatVnDateTimeParam(startDate),
-            EndTime: formatVnDateTimeParam(endDate),
-            BackUp_Data: null,
-            isCassandra: false,
-          },
-          18000,
+        const slices = splitDateRangeIntoSlices(startDate, endDate, 7 * 24 * 60 * 60 * 1000);
+        const sliceResults = await runWithConcurrency(slices, 3, async (slice) =>
+          this.postCtms(
+            CTMS_STATS_URL,
+            {
+              MethodName: 'GetHistoryTrack',
+              custImid: session.custImid,
+              Cust_IMID: session.custImid,
+              Cust_ID: session.custId,
+              Team_ID: session.teamId,
+              teamId: session.teamId,
+              SESSION_ID: session.sessionId,
+              Car_Unicode: carMeta.unicode,
+              StartTime: formatVnDateTimeParam(slice.start),
+              EndTime: formatVnDateTimeParam(slice.end),
+              BackUp_Data: null,
+              isCassandra: false,
+            },
+            25000,
+          ),
         );
 
-        if (res?.status !== 1 || !Array.isArray(res?.result)) {
-          return empty(res?.error || 'CTMS chưa trả về dữ liệu hành trình.');
+        const anySucceeded = sliceResults.some((res) => res?.status === 1 && Array.isArray(res?.result));
+        if (!anySucceeded) {
+          const firstErr = sliceResults.find((res) => res?.error)?.error;
+          return empty(firstErr || 'CTMS chưa trả về dữ liệu hành trình.');
         }
 
         const validPoints: RouteHistoryPoint[] = [];
-        for (const row of res.result) {
-          let lat = Number(row.Log_GISY);
-          let lng = Number(row.Log_GISX);
-          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-          if (Math.abs(lat) > 90) lat /= 1e6;
-          if (Math.abs(lng) > 180) lng /= 1e6;
-          if (Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) continue;
-          const speed =
-            row.Log_Speed !== null && row.Log_Speed !== undefined ? Number(row.Log_Speed) : null;
-          const mapped = mapCtmsStatus(row.CarStatus, speed, null);
-          validPoints.push({
-            lat,
-            lng,
-            timestamp: parseCtmsTimestamp(row.Log_DTime) || '',
-            speedKmh: Number.isFinite(speed) ? speed : null,
-            headingDeg:
-              row.Log_Direct !== null && row.Log_Direct !== undefined ? Number(row.Log_Direct) : null,
-            address: row.Address ? String(row.Address).trim() : null,
-            statusLabel: mapped.label,
-            engineOn: speed !== null && speed > 0 ? true : null,
-          });
+        for (const res of sliceResults) {
+          if (res?.status !== 1 || !Array.isArray(res?.result)) continue;
+          for (const row of res.result) {
+            let lat = Number(row.Log_GISY);
+            let lng = Number(row.Log_GISX);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+            if (Math.abs(lat) > 90) lat /= 1e6;
+            if (Math.abs(lng) > 180) lng /= 1e6;
+            if (Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) continue;
+            const speed =
+              row.Log_Speed !== null && row.Log_Speed !== undefined ? Number(row.Log_Speed) : null;
+            const mapped = mapCtmsStatus(row.CarStatus, speed, null);
+            validPoints.push({
+              lat,
+              lng,
+              timestamp: parseCtmsTimestamp(row.Log_DTime) || '',
+              speedKmh: Number.isFinite(speed) ? speed : null,
+              headingDeg:
+                row.Log_Direct !== null && row.Log_Direct !== undefined ? Number(row.Log_Direct) : null,
+              address: row.Address ? String(row.Address).trim() : null,
+              statusLabel: mapped.label,
+              engineOn: speed !== null && speed > 0 ? true : null,
+            });
+          }
         }
-        const points =
-          validPoints.length > 1200
-            ? validPoints.filter(
-                (_, idx) =>
-                  idx === 0 ||
-                  idx === validPoints.length - 1 ||
-                  idx % Math.ceil(validPoints.length / 1000) === 0,
-              )
-            : validPoints;
+
+        const sortedPoints = dedupeAndSortHistoryPoints(validPoints);
+        const points = smartDownsampleHistoryPoints(sortedPoints, MAX_HISTORY_POINTS);
 
         return {
           bks: plate,
@@ -1034,10 +1056,7 @@ class BrowserFleetClient {
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
           available: true,
-          message:
-            points.length > 0
-              ? `Tải thành công ${validPoints.length} điểm hành trình từ CTMS.`
-              : 'Xe không có bản ghi di chuyển trong khoảng thời gian đã chọn.',
+          message: formatHistorySummaryMessage('CTMS', sortedPoints.length, points.length),
           points,
           segments: [],
         };
@@ -1064,42 +1083,52 @@ class BrowserFleetClient {
         }
         if (!meta) return empty(`Không tìm thấy serial thiết bị Adsun cho xe ${plate}.`);
 
-        const url = `${ADSUN_TRIP_URL}?companyId=${encodeURIComponent(
-          String(meta.companyId),
-        )}&serial=${encodeURIComponent(meta.serial)}&beginTime=${encodeURIComponent(
-          formatVnDateTimeParam(startDate),
-        )}&endTime=${encodeURIComponent(formatVnDateTimeParam(endDate))}`;
-        const tripRes = await fetchJsonWithTimeout(
-          url,
-          { headers: { 'x-access-token': session.token, token: session.token } },
-          18000,
-        );
-        const list = Array.isArray(tripRes?.DeviceTripList) ? tripRes.DeviceTripList : [];
+        const slices = splitDateRangeIntoSlices(startDate, endDate, 7 * 24 * 60 * 60 * 1000);
+        const sliceResults = await runWithConcurrency(slices, 3, async (slice) => {
+          const url = `${ADSUN_TRIP_URL}?companyId=${encodeURIComponent(
+            String(meta.companyId),
+          )}&serial=${encodeURIComponent(meta.serial)}&beginTime=${encodeURIComponent(
+            formatVnDateTimeParam(slice.start),
+          )}&endTime=${encodeURIComponent(formatVnDateTimeParam(slice.end))}`;
+          return fetchJsonWithTimeout(
+            url,
+            { headers: { 'x-access-token': session.token, token: session.token } },
+            25000,
+          );
+        });
+
         const validPoints: RouteHistoryPoint[] = [];
-        for (const item of list) {
-          const lat = Number(item?.Location?.Lat);
-          const lng = Number(item?.Location?.Lng);
-          if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
-            continue;
+        for (const tripRes of sliceResults) {
+          const list = Array.isArray(tripRes?.DeviceTripList) ? tripRes.DeviceTripList : [];
+          for (const item of list) {
+            const lat = Number(item?.Location?.Lat);
+            const lng = Number(item?.Location?.Lng);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
+              continue;
+            }
+            const speed = item?.Speed !== null && item?.Speed !== undefined ? Number(item.Speed) : null;
+            const engineOn = typeof item?.MachineStatus === 'boolean' ? item.MachineStatus : null;
+            validPoints.push({
+              lat,
+              lng,
+              timestamp: parseAdsunTime(item?.TimeUpdate) || '',
+              speedKmh: Number.isFinite(speed) ? speed : null,
+              headingDeg: item?.Angle !== null && item?.Angle !== undefined ? Number(item.Angle) : null,
+              address: item?.Location?.Address ? String(item.Location.Address).trim() : null,
+              statusLabel:
+                (speed ?? 0) > 0
+                  ? `Đang chạy · ${Math.round(speed!)} km/h`
+                  : engineOn
+                    ? 'Dừng nổ máy'
+                    : 'Đang đỗ',
+              engineOn,
+            });
           }
-          const speed = item?.Speed !== null && item?.Speed !== undefined ? Number(item.Speed) : null;
-          const engineOn = typeof item?.MachineStatus === 'boolean' ? item.MachineStatus : null;
-          validPoints.push({
-            lat,
-            lng,
-            timestamp: parseAdsunTime(item?.TimeUpdate) || '',
-            speedKmh: Number.isFinite(speed) ? speed : null,
-            headingDeg: item?.Angle !== null && item?.Angle !== undefined ? Number(item.Angle) : null,
-            address: item?.Location?.Address ? String(item.Location.Address).trim() : null,
-            statusLabel:
-              (speed ?? 0) > 0
-                ? `Đang chạy · ${Math.round(speed!)} km/h`
-                : engineOn
-                  ? 'Dừng nổ máy'
-                  : 'Đang đỗ',
-            engineOn,
-          });
         }
+
+        const sortedPoints = dedupeAndSortHistoryPoints(validPoints);
+        const points = smartDownsampleHistoryPoints(sortedPoints, MAX_HISTORY_POINTS);
+
         return {
           bks: plate,
           groupId: group.id,
@@ -1108,11 +1137,8 @@ class BrowserFleetClient {
           startTime: startDate.toISOString(),
           endTime: endDate.toISOString(),
           available: true,
-          message:
-            validPoints.length > 0
-              ? `Tải thành công ${validPoints.length} điểm hành trình từ Adsun.`
-              : 'Xe không có bản ghi hành trình trong khoảng thời gian đã chọn.',
-          points: validPoints,
+          message: formatHistorySummaryMessage('Adsun', sortedPoints.length, points.length),
+          points,
           segments: [],
         };
       }
@@ -1134,79 +1160,109 @@ class BrowserFleetClient {
       }
       if (!deviceId) return empty(`Không tìm thấy thiết bị Truc cho xe ${plate}.`);
 
-      const routeRes = await fetchJsonWithTimeout(
-        `${TRUC_API_BASE}/report/route?deviceId=${encodeURIComponent(
-          deviceId,
-        )}&timeFrom=${encodeURIComponent(formatVnDateTimeParam(startDate))}&timeTo=${encodeURIComponent(
-          formatVnDateTimeParam(endDate),
-        )}`,
-        { headers: { Authorization: session.token } },
-        18000,
-      );
-      if (routeRes?.status !== 200) {
-        return empty(routeRes?.message || 'Không tải được dữ liệu hành trình từ Truc GPS.');
-      }
-
-      const dayBuckets: any[] = Array.isArray(routeRes?.result?.content) ? routeRes.result.content : [];
       const segments: RouteTripSegment[] = [];
       const points: RouteHistoryPoint[] = [];
+      const seenSegKeys = new Set<string>();
+      const pageSize = 200;
 
-      for (const bucket of dayBuckets) {
-        for (const seg of bucket?.data || []) {
-          const sLat = Number(seg.startlatitude);
-          const sLng = Number(seg.startlongitude);
-          const eLat = Number(seg.stoplatitude);
-          const eLng = Number(seg.stoplongitude);
-          const hasStart = Number.isFinite(sLat) && Number.isFinite(sLng) && Math.abs(sLat) > 0.1;
-          const hasEnd = Number.isFinite(eLat) && Number.isFinite(eLng) && Math.abs(eLat) > 0.1;
-          const segType: 'run' | 'stop' = String(seg.type).toLowerCase() === 'run' ? 'run' : 'stop';
-          const startTime = parseUtcSeconds(seg.from) || String(seg.fromUtc || '');
-          const endTime = parseUtcSeconds(seg.to) || String(seg.toUtc || '');
-          const avgSpeedKmh = Number.isFinite(Number(seg.avgspeed)) ? Number(seg.avgspeed) : null;
-
-          segments.push({
-            type: segType,
-            startTime,
-            endTime,
-            durationSec: Number.isFinite(Number(seg.duration)) ? Number(seg.duration) : null,
-            distanceKm: Number.isFinite(Number(seg.distance)) ? Number(seg.distance) : null,
-            avgSpeedKmh,
-            maxSpeedKmh: Number.isFinite(Number(seg.maxspeed)) ? Number(seg.maxspeed) : null,
-            startLat: hasStart ? sLat : null,
-            startLng: hasStart ? sLng : null,
-            endLat: hasEnd ? eLat : null,
-            endLng: hasEnd ? eLng : null,
-            startAddress: seg.startAddress ? String(seg.startAddress).trim() : null,
-            endAddress: seg.stopAddress ? String(seg.stopAddress).trim() : null,
-            label: seg.status ? String(seg.status).trim() : segType === 'run' ? 'Chặng di chuyển' : 'Chặng dừng đỗ',
-          });
-
-          if (hasStart) {
-            points.push({
-              lat: sLat,
-              lng: sLng,
-              timestamp: startTime,
-              speedKmh: segType === 'run' ? avgSpeedKmh : 0,
-              headingDeg: null,
-              address: seg.startAddress ? String(seg.startAddress).trim() : null,
-              statusLabel: seg.status ? String(seg.status).trim() : 'Xuất phát chặng',
-              engineOn: segType === 'run',
-            });
+      for (let pageNumber = 1; pageNumber <= 25; pageNumber++) {
+        const routeRes = await fetchJsonWithTimeout(
+          `${TRUC_API_BASE}/report/route?deviceId=${encodeURIComponent(
+            deviceId,
+          )}&timeFrom=${encodeURIComponent(formatVnDateTimeParam(startDate))}&timeTo=${encodeURIComponent(
+            formatVnDateTimeParam(endDate),
+          )}&pageNumber=${pageNumber}&pageSize=${pageSize}`,
+          { headers: { Authorization: session.token } },
+          25000,
+        );
+        if (routeRes?.status !== 200) {
+          if (pageNumber === 1) {
+            return empty(routeRes?.message || 'Không tải được dữ liệu hành trình từ Truc GPS.');
           }
-          if (hasEnd && (!hasStart || Math.abs(eLat - sLat) > 0.0001 || Math.abs(eLng - sLng) > 0.0001)) {
-            points.push({
-              lat: eLat,
-              lng: eLng,
-              timestamp: endTime,
-              speedKmh: segType === 'run' ? avgSpeedKmh : 0,
-              headingDeg: null,
-              address: seg.stopAddress ? String(seg.stopAddress).trim() : null,
-              statusLabel: seg.status ? String(seg.status).trim() : 'Kết thúc chặng',
-              engineOn: segType === 'run',
+          break;
+        }
+
+        const dayBuckets: any[] = Array.isArray(routeRes?.result?.content) ? routeRes.result.content : [];
+        const totalRecord = Number(
+          routeRes?.result?.totalRecord ?? routeRes?.result?.totalElements ?? 0,
+        );
+        let pageSegCount = 0;
+        let addedInPage = 0;
+
+        for (const bucket of dayBuckets) {
+          for (const seg of bucket?.data || []) {
+            pageSegCount++;
+            const sLat = Number(seg.startlatitude);
+            const sLng = Number(seg.startlongitude);
+            const eLat = Number(seg.stoplatitude);
+            const eLng = Number(seg.stoplongitude);
+            const hasStart = Number.isFinite(sLat) && Number.isFinite(sLng) && Math.abs(sLat) > 0.1;
+            const hasEnd = Number.isFinite(eLat) && Number.isFinite(eLng) && Math.abs(eLat) > 0.1;
+            const segType: 'run' | 'stop' = String(seg.type).toLowerCase() === 'run' ? 'run' : 'stop';
+            const startTime = parseUtcSeconds(seg.from) || String(seg.fromUtc || '');
+            const endTime = parseUtcSeconds(seg.to) || String(seg.toUtc || '');
+            const segKey = `${segType}_${startTime}_${endTime}`;
+            if (seenSegKeys.has(segKey)) continue;
+            seenSegKeys.add(segKey);
+            addedInPage++;
+
+            const avgSpeedKmh = Number.isFinite(Number(seg.avgspeed)) ? Number(seg.avgspeed) : null;
+
+            segments.push({
+              type: segType,
+              startTime,
+              endTime,
+              durationSec: Number.isFinite(Number(seg.duration)) ? Number(seg.duration) : null,
+              distanceKm: Number.isFinite(Number(seg.distance)) ? Number(seg.distance) : null,
+              avgSpeedKmh,
+              maxSpeedKmh: Number.isFinite(Number(seg.maxspeed)) ? Number(seg.maxspeed) : null,
+              startLat: hasStart ? sLat : null,
+              startLng: hasStart ? sLng : null,
+              endLat: hasEnd ? eLat : null,
+              endLng: hasEnd ? eLng : null,
+              startAddress: seg.startAddress ? String(seg.startAddress).trim() : null,
+              endAddress: seg.stopAddress ? String(seg.stopAddress).trim() : null,
+              label: seg.status ? String(seg.status).trim() : segType === 'run' ? 'Chặng di chuyển' : 'Chặng dừng đỗ',
             });
+
+            if (hasStart) {
+              points.push({
+                lat: sLat,
+                lng: sLng,
+                timestamp: startTime,
+                speedKmh: segType === 'run' ? avgSpeedKmh : 0,
+                headingDeg: null,
+                address: seg.startAddress ? String(seg.startAddress).trim() : null,
+                statusLabel: seg.status ? String(seg.status).trim() : 'Xuất phát chặng',
+                engineOn: segType === 'run',
+              });
+            }
+            if (hasEnd && (!hasStart || Math.abs(eLat - sLat) > 0.0001 || Math.abs(eLng - sLng) > 0.0001)) {
+              points.push({
+                lat: eLat,
+                lng: eLng,
+                timestamp: endTime,
+                speedKmh: segType === 'run' ? avgSpeedKmh : 0,
+                headingDeg: null,
+                address: seg.stopAddress ? String(seg.stopAddress).trim() : null,
+                statusLabel: seg.status ? String(seg.status).trim() : 'Kết thúc chặng',
+                engineOn: segType === 'run',
+              });
+            }
           }
         }
+
+        if (pageSegCount === 0 || addedInPage === 0) break;
+        if (Number.isFinite(totalRecord) && totalRecord > 0 && segments.length >= totalRecord) {
+          break;
+        }
+        if (pageSegCount < pageSize && (!Number.isFinite(totalRecord) || totalRecord === 0)) {
+          break;
+        }
       }
+
+      segments.sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+      const sortedPoints = dedupeAndSortHistoryPoints(points);
 
       return {
         bks: plate,
@@ -1218,9 +1274,9 @@ class BrowserFleetClient {
         available: true,
         message:
           segments.length > 0
-            ? `Tải thành công ${segments.length} chặng hành trình từ Truc GPS.`
+            ? `Tải thành công ${segments.length} chặng hành trình (${sortedPoints.length} điểm) từ Truc GPS.`
             : 'Xe không có chặng di chuyển trong khoảng thời gian đã chọn.',
-        points,
+        points: sortedPoints,
         segments,
       };
     } catch (err: any) {

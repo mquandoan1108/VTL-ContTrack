@@ -8,6 +8,12 @@ import type {
 } from '../../src/types/fleet.js';
 import type { StoredPortalCredential } from '../credentialStore.js';
 import { normalizePlate } from '../fleetCatalog.js';
+import {
+  MAX_HISTORY_POINTS,
+  runWithConcurrency,
+  smartDownsampleHistoryPoints,
+  splitDateRangeIntoSlices,
+} from '../../src/utils/historySampling.js';
 
 const VT2_BASE_URL = 'https://vtracking2.viettel.vn';
 
@@ -486,37 +492,6 @@ function buildSegmentsFromPoints(
   return segments;
 }
 
-function downsamplePoints(
-  rawPoints: Array<RouteHistoryPoint & { isRunning: boolean; tsMs: number }>,
-  maxPoints = 2000,
-): RouteHistoryPoint[] {
-  const strip = (p: RouteHistoryPoint & { isRunning: boolean; tsMs: number }): RouteHistoryPoint => ({
-    lat: p.lat,
-    lng: p.lng,
-    timestamp: p.timestamp,
-    speedKmh: p.speedKmh,
-    headingDeg: p.headingDeg,
-    address: p.address,
-    statusLabel: p.statusLabel,
-    engineOn: p.engineOn,
-  });
-
-  if (rawPoints.length <= maxPoints) {
-    return rawPoints.map(strip);
-  }
-
-  const kept: RouteHistoryPoint[] = [strip(rawPoints[0])];
-  const step = Math.ceil((rawPoints.length - 2) / (maxPoints - 2));
-  for (let i = 1; i < rawPoints.length - 1; i++) {
-    const stateChanged = rawPoints[i].isRunning !== rawPoints[i - 1].isRunning;
-    if (stateChanged || i % step === 0) {
-      kept.push(strip(rawPoints[i]));
-    }
-  }
-  kept.push(strip(rawPoints[rawPoints.length - 1]));
-  return kept;
-}
-
 export async function fetchVTracking2History(
   cred: StoredPortalCredential,
   bks: string,
@@ -547,112 +522,170 @@ export async function fetchVTracking2History(
     };
   }
 
-  const fromDate = formatVt2DateTime(startDate);
-  const toDate = formatVt2DateTime(endDate);
-  const allLogs: any[] = [];
-  let after = '';
+  // VTracking2 limits each /getHistoryTracking call to max 2 days (48h)
+  const slices = splitDateRangeIntoSlices(startDate, endDate, 46 * 60 * 60 * 1000);
+  let activeSession = session;
+  let refreshPromise: Promise<VTracking2Session> | null = null;
 
-  for (let page = 0; page < 4; page++) {
-    const res = await fetchVt2Json(
-      '/getHistoryTracking',
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Cookie: session.cookieHeader,
+  const refreshVt2SessionLocked = async (): Promise<VTracking2Session> => {
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        vt2SessionCache.delete(getCacheKey(cred));
+        const next = await ensureVt2Session(cred, true);
+        activeSession = next;
+        return next;
+      })().finally(() => {
+        refreshPromise = null;
+      });
+    }
+    return refreshPromise;
+  };
+
+  const sliceOutputs = await runWithConcurrency(slices, 3, async (slice) => {
+    const fromDate = formatVt2DateTime(slice.start);
+    const toDate = formatVt2DateTime(slice.end);
+    const sliceLogs: any[] = [];
+    let after = '';
+
+    for (let page = 0; page < 8; page++) {
+      const res = await fetchVt2Json(
+        '/getHistoryTracking',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Cookie: activeSession.cookieHeader,
+          },
+          body: JSON.stringify({
+            id: vehicleId,
+            fromDate,
+            toDate,
+            after,
+            before: '',
+            limit: 5000,
+          }),
         },
-        body: JSON.stringify({
-          id: vehicleId,
-          fromDate,
-          toDate,
-          after,
-          before: '',
-          limit: 5000,
-        }),
-      },
-      18000,
-    );
+        22000,
+      );
 
-    if ((res.status === 401 || res.data?.status === 401) && !session.fromManualToken && page === 0) {
-      vt2SessionCache.delete(getCacheKey(cred));
-      session = await ensureVt2Session(cred, true);
-      page = -1;
-      continue;
+      if ((res.status === 401 || res.data?.status === 401) && !activeSession.fromManualToken && page === 0) {
+        await refreshVt2SessionLocked();
+        page = -1;
+        continue;
+      }
+
+      if (res.status >= 400 || !res.data?.success) {
+        const errText = String(res.data?.errorString || `HTTP ${res.status}`);
+        return { ok: false as const, errText, logs: sliceLogs };
+      }
+
+      const pageLogs: any[] = Array.isArray(res.data?.content?.logs)
+        ? res.data.content.logs
+        : [];
+      sliceLogs.push(...pageLogs);
+
+      const nextAfter = res.data?.content?.after ? String(res.data.content.after) : '';
+      if (!nextAfter || nextAfter === after || pageLogs.length === 0) {
+        break;
+      }
+      after = nextAfter;
     }
 
-    if (res.status >= 400 || !res.data?.success) {
-      const errText = String(res.data?.errorString || `HTTP ${res.status}`);
-      return {
-        available: false,
-        message: `Không tải được lịch sử hành trình VTracking2 cho xe ${bks} (${errText}).`,
-        points: [],
-        segments: [],
-      };
-    }
+    return { ok: true as const, errText: '', logs: sliceLogs };
+  });
 
-    const pageLogs: any[] = Array.isArray(res.data?.content?.logs)
-      ? res.data.content.logs
-      : [];
-    allLogs.push(...pageLogs);
-
-    const nextAfter = res.data?.content?.after ? String(res.data.content.after) : '';
-    if (!nextAfter || nextAfter === after || pageLogs.length === 0) {
-      break;
-    }
-    after = nextAfter;
+  const anySliceOk = sliceOutputs.some((s) => s.ok);
+  if (!anySliceOk) {
+    const errText = sliceOutputs.find((s) => !s.ok)?.errText || 'Lỗi không xác định';
+    return {
+      available: false,
+      message: `Không tải được lịch sử hành trình VTracking2 cho xe ${bks} (${errText}).`,
+      points: [],
+      segments: [],
+    };
   }
 
   const parsed: Array<RouteHistoryPoint & { isRunning: boolean; tsMs: number }> = [];
-  for (const log of allLogs) {
-    const val = log?.value;
-    if (!val || typeof val !== 'object') continue;
-    const lat = Number(val.latitude);
-    const lng = Number(val.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
-      continue;
+  for (const sliceOut of sliceOutputs) {
+    if (!sliceOut.ok) continue;
+    for (const log of sliceOut.logs) {
+      const val = log?.value;
+      if (!val || typeof val !== 'object') continue;
+      const lat = Number(val.latitude);
+      const lng = Number(val.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
+        continue;
+      }
+      const tsRaw = Number(log.ts ?? val.timestamp);
+      if (!Number.isFinite(tsRaw) || tsRaw <= 0) continue;
+      const tsMs = tsRaw < 1e12 ? tsRaw * 1000 : tsRaw;
+      const iso = new Date(tsMs).toISOString();
+
+      const speed =
+        val.speed !== undefined && val.speed !== null && Number.isFinite(Number(val.speed))
+          ? Number(val.speed)
+          : null;
+      const heading =
+        val.direction !== undefined && val.direction !== null && Number.isFinite(Number(val.direction))
+          ? Number(val.direction)
+          : null;
+      const rawSt = String(val.status || '').toLowerCase();
+      const mapped = mapVt2StatusLabel(rawSt, speed);
+      const isRunning = mapped.activity === 'running';
+
+      parsed.push({
+        lat,
+        lng,
+        timestamp: iso,
+        speedKmh: speed,
+        headingDeg: heading,
+        address: val.geocoding && String(val.geocoding).trim() ? String(val.geocoding).trim() : null,
+        statusLabel: mapped.label,
+        engineOn: isRunning ? true : rawSt === 'stop' ? true : false,
+        isRunning,
+        tsMs,
+      });
     }
-    const tsRaw = Number(log.ts ?? val.timestamp);
-    if (!Number.isFinite(tsRaw) || tsRaw <= 0) continue;
-    const tsMs = tsRaw < 1e12 ? tsRaw * 1000 : tsRaw;
-    const iso = new Date(tsMs).toISOString();
-
-    const speed =
-      val.speed !== undefined && val.speed !== null && Number.isFinite(Number(val.speed))
-        ? Number(val.speed)
-        : null;
-    const heading =
-      val.direction !== undefined && val.direction !== null && Number.isFinite(Number(val.direction))
-        ? Number(val.direction)
-        : null;
-    const rawSt = String(val.status || '').toLowerCase();
-    const mapped = mapVt2StatusLabel(rawSt, speed);
-    const isRunning = mapped.activity === 'running';
-
-    parsed.push({
-      lat,
-      lng,
-      timestamp: iso,
-      speedKmh: speed,
-      headingDeg: heading,
-      address: val.geocoding && String(val.geocoding).trim() ? String(val.geocoding).trim() : null,
-      statusLabel: mapped.label,
-      engineOn: isRunning ? true : rawSt === 'stop' ? true : false,
-      isRunning,
-      tsMs,
-    });
   }
 
   parsed.sort((a, b) => a.tsMs - b.tsMs);
 
-  const segments = buildSegmentsFromPoints(parsed);
-  const points = downsamplePoints(parsed, 2000);
+  // Deduplicate boundary overlap points from adjacent slices
+  const deduped: Array<RouteHistoryPoint & { isRunning: boolean; tsMs: number }> = [];
+  for (const pt of parsed) {
+    const prev = deduped[deduped.length - 1];
+    if (
+      prev &&
+      prev.tsMs === pt.tsMs &&
+      Math.abs(prev.lat - pt.lat) < 1e-6 &&
+      Math.abs(prev.lng - pt.lng) < 1e-6
+    ) {
+      continue;
+    }
+    deduped.push(pt);
+  }
+
+  const segments = buildSegmentsFromPoints(deduped);
+  const cleanPoints: RouteHistoryPoint[] = deduped.map((p) => ({
+    lat: p.lat,
+    lng: p.lng,
+    timestamp: p.timestamp,
+    speedKmh: p.speedKmh,
+    headingDeg: p.headingDeg,
+    address: p.address,
+    statusLabel: p.statusLabel,
+    engineOn: p.engineOn,
+  }));
+  const points = smartDownsampleHistoryPoints(cleanPoints, MAX_HISTORY_POINTS);
 
   return {
     available: true,
     message:
-      parsed.length > 0
-        ? `Tải thành công ${parsed.length} điểm hành trình (${segments.length} chặng) từ Viettel VTracking2.`
+      deduped.length > 0
+        ? points.length < deduped.length
+          ? `Tải thành công ${deduped.length.toLocaleString('vi-VN')} điểm gốc (${segments.length} chặng, hiển thị ${points.length.toLocaleString('vi-VN')} điểm chi tiết) từ Viettel VTracking2.`
+          : `Tải thành công ${deduped.length.toLocaleString('vi-VN')} điểm hành trình (${segments.length} chặng) từ Viettel VTracking2.`
         : 'Xe không có dữ liệu hành trình trong khoảng thời gian đã chọn.',
     points,
     segments,

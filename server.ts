@@ -8,6 +8,7 @@ import { credentialStore } from './server/credentialStore.js';
 import { findGroupByPlate, getGroupById } from './server/fleetCatalog.js';
 import { fleetSyncService } from './server/fleetSyncService.js';
 import { lookupVehiclePlaceContext } from './server/mapsGroundingService.js';
+import { MAX_HISTORY_RANGE_MS } from './src/utils/historySampling.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -163,9 +164,9 @@ async function createServer() {
       if (startDate >= endDate) {
         return res.status(400).json({ error: 'Thời gian bắt đầu phải nhỏ hơn thời gian kết thúc.' });
       }
-      // Limit query range to 7 days max to protect upstream GPS portals
-      if (endDate.getTime() - startDate.getTime() > 7 * 24 * 60 * 60 * 1000) {
-        return res.status(400).json({ error: 'Khoảng thời gian tra cứu hành trình tối đa là 7 ngày.' });
+      // Limit query range to 31 days (1 month) max
+      if (endDate.getTime() - startDate.getTime() > MAX_HISTORY_RANGE_MS) {
+        return res.status(400).json({ error: 'Khoảng thời gian tra cứu hành trình tối đa là 31 ngày (1 tháng).' });
       }
 
       const history = await fleetSyncService.getVehicleHistory(bks, startDate, endDate);

@@ -8,6 +8,14 @@ import type {
 } from '../../src/types/fleet.js';
 import type { StoredPortalCredential } from '../credentialStore.js';
 import { normalizePlate } from '../fleetCatalog.js';
+import {
+  dedupeAndSortHistoryPoints,
+  formatHistorySummaryMessage,
+  MAX_HISTORY_POINTS,
+  runWithConcurrency,
+  smartDownsampleHistoryPoints,
+  splitDateRangeIntoSlices,
+} from '../../src/utils/historySampling.js';
 
 const ADSUN_LOGIN_URL = 'https://auth.adsun.vn/Auth/LoginV4';
 const ADSUN_COMPANIES_URL = 'https://systemroute.adsun.vn/api/Company/GetAllCompany';
@@ -253,57 +261,57 @@ export async function fetchAdsunHistory(
     };
   }
 
-  const url = `${ADSUN_TRIP_URL}?companyId=${encodeURIComponent(
-    String(meta.companyId),
-  )}&serial=${encodeURIComponent(meta.serial)}&beginTime=${encodeURIComponent(
-    formatAdsunTime(startDate),
-  )}&endTime=${encodeURIComponent(formatAdsunTime(endDate))}`;
+  const slices = splitDateRangeIntoSlices(startDate, endDate, 7 * 24 * 60 * 60 * 1000);
+  const sliceResults = await runWithConcurrency(slices, 3, async (slice) => {
+    const url = `${ADSUN_TRIP_URL}?companyId=${encodeURIComponent(
+      String(meta.companyId),
+    )}&serial=${encodeURIComponent(meta.serial)}&beginTime=${encodeURIComponent(
+      formatAdsunTime(slice.start),
+    )}&endTime=${encodeURIComponent(formatAdsunTime(slice.end))}`;
 
-  const tripRes = await fetchJsonWithTimeout(
-    url,
-    { headers: { 'x-access-token': session.token, token: session.token } },
-    18000,
-  );
+    return fetchJsonWithTimeout(
+      url,
+      { headers: { 'x-access-token': session.token, token: session.token } },
+      25000,
+    );
+  });
 
-  const list = Array.isArray(tripRes?.DeviceTripList) ? tripRes.DeviceTripList : [];
   const validPoints: RouteHistoryPoint[] = [];
 
-  for (const item of list) {
-    const lat = Number(item?.Location?.Lat);
-    const lng = Number(item?.Location?.Lng);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
-      continue;
+  for (const tripRes of sliceResults) {
+    const list = Array.isArray(tripRes?.DeviceTripList) ? tripRes.DeviceTripList : [];
+    for (const item of list) {
+      const lat = Number(item?.Location?.Lat);
+      const lng = Number(item?.Location?.Lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) < 0.1 || Math.abs(lng) < 0.1) {
+        continue;
+      }
+      const speed = item?.Speed !== null && item?.Speed !== undefined ? Number(item.Speed) : null;
+      const engineOn = typeof item?.MachineStatus === 'boolean' ? item.MachineStatus : null;
+      validPoints.push({
+        lat,
+        lng,
+        timestamp: parseAdsunTime(item?.TimeUpdate) || '',
+        speedKmh: Number.isFinite(speed) ? speed : null,
+        headingDeg: item?.Angle !== null && item?.Angle !== undefined ? Number(item.Angle) : null,
+        address: item?.Location?.Address ? String(item.Location.Address).trim() : null,
+        statusLabel:
+          (speed ?? 0) > 0
+            ? `Đang chạy · ${Math.round(speed!)} km/h`
+            : engineOn
+              ? 'Dừng nổ máy'
+              : 'Đang đỗ',
+        engineOn,
+      });
     }
-    const speed = item?.Speed !== null && item?.Speed !== undefined ? Number(item.Speed) : null;
-    const engineOn = typeof item?.MachineStatus === 'boolean' ? item.MachineStatus : null;
-    validPoints.push({
-      lat,
-      lng,
-      timestamp: parseAdsunTime(item?.TimeUpdate) || '',
-      speedKmh: Number.isFinite(speed) ? speed : null,
-      headingDeg: item?.Angle !== null && item?.Angle !== undefined ? Number(item.Angle) : null,
-      address: item?.Location?.Address ? String(item.Location.Address).trim() : null,
-      statusLabel: (speed ?? 0) > 0 ? `Đang chạy · ${Math.round(speed!)} km/h` : engineOn ? 'Dừng nổ máy' : 'Đang đỗ',
-      engineOn,
-    });
   }
 
-  const points =
-    validPoints.length > 1200
-      ? validPoints.filter(
-          (_, idx) =>
-            idx === 0 ||
-            idx === validPoints.length - 1 ||
-            idx % Math.ceil(validPoints.length / 1000) === 0,
-        )
-      : validPoints;
+  const sortedPoints = dedupeAndSortHistoryPoints(validPoints);
+  const points = smartDownsampleHistoryPoints(sortedPoints, MAX_HISTORY_POINTS);
 
   return {
     available: true,
-    message:
-      points.length > 0
-        ? `Tải thành công ${validPoints.length} điểm hành trình từ Adsun.`
-        : 'Xe không có bản ghi hành trình trong khoảng thời gian đã chọn.',
+    message: formatHistorySummaryMessage('Adsun', sortedPoints.length, points.length),
     points,
     segments: [],
   };

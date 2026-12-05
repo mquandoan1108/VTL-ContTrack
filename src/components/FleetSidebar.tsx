@@ -81,11 +81,11 @@ export function FleetSidebar({
       aria-label="Tìm kiếm và danh sách 25 xe Cont"
       className="absolute top-3 left-3 z-20 w-[calc(100vw-24px)] sm:w-[382px] max-h-[calc(100%-24px)] flex flex-col pointer-events-none"
     >
-      <div className="bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl shadow-lg pointer-events-auto flex flex-col overflow-hidden">
-        {/* Goong-style Floating Search Bar */}
+      <div className="bg-white/95 backdrop-blur-sm border border-[#e7e2e3] rounded-xl shadow-lg pointer-events-auto flex flex-col overflow-hidden">
+        {/* Floating Search Bar */}
         <div className="p-2.5 flex items-center gap-1.5">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -98,14 +98,14 @@ export function FleetSidebar({
               }}
               placeholder="Tìm BKS xe Cont (vd: 29K04689)..."
               aria-label="Tìm kiếm biển kiểm soát"
-              className="w-full pl-9 pr-8 py-2 text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-blue-600 font-mono"
+              className="w-full pl-9 pr-8 py-2 text-sm bg-[#faf8f8] border border-[#e7e2e3] rounded-lg text-stone-900 placeholder:text-stone-400 focus:outline-none focus:bg-white focus:border-[#7D1128] transition-colors font-mono"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Xóa tìm kiếm"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-stone-400 hover:text-[#7D1128] hover:bg-[#FDF2F4] transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -118,9 +118,9 @@ export function FleetSidebar({
             disabled={filtered.length === 0}
             aria-label="Xuất file Excel"
             title={`Xuất file Excel (${filtered.length} xe đang lọc)`}
-            className="h-[38px] px-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 disabled:opacity-40 transition-colors cursor-pointer shrink-0 text-xs font-medium"
+            className="h-[38px] px-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-white hover:bg-[#FDF2F4] text-stone-700 hover:text-[#7D1128] border border-[#e7e2e3] hover:border-[#E2BCC4] disabled:opacity-40 transition-colors duration-150 cursor-pointer shrink-0 text-xs font-medium"
           >
-            <FileSpreadsheet className="w-4 h-4" />
+            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
             <span className="hidden sm:inline">Excel</span>
           </button>
 
@@ -130,7 +130,7 @@ export function FleetSidebar({
             aria-expanded={isOpen}
             aria-label={isOpen ? 'Thu gọn danh sách xe' : 'Mở rộng danh sách xe'}
             title={isOpen ? 'Thu gọn danh sách xe' : 'Mở rộng danh sách xe'}
-            className="h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer shrink-0"
+            className="h-[38px] px-2.5 inline-flex items-center justify-center rounded-lg bg-stone-100 hover:bg-[#FDF2F4] text-stone-700 hover:text-[#7D1128] border border-transparent hover:border-[#E2BCC4] transition-colors duration-150 cursor-pointer shrink-0"
           >
             {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
@@ -141,23 +141,23 @@ export function FleetSidebar({
           <button
             type="button"
             onClick={() => onToggleOpen(!isOpen)}
-            className="w-full text-left px-3.5 py-1.5 border-t border-slate-100 bg-slate-50/70 hover:bg-slate-100/70 transition-colors flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums cursor-pointer"
+            className="w-full text-left px-3.5 py-1.5 border-t border-stone-100 bg-[#faf8f8] hover:bg-[#FDF2F4]/80 transition-colors duration-150 flex items-center justify-between gap-2 text-[11px] text-stone-600 tabular-nums cursor-pointer"
           >
             <div className="flex items-center gap-2 truncate">
-              <span className="font-semibold text-slate-900">
+              <span className="font-semibold text-stone-900">
                 {summary.synced}/{summary.total} xe đồng bộ
               </span>
-              <span aria-hidden="true" className="text-slate-300">
+              <span aria-hidden="true" className="text-stone-300">
                 ·
               </span>
               <span className="text-emerald-700 font-medium">{summary.running} chạy</span>
-              <span aria-hidden="true" className="text-slate-300">
+              <span aria-hidden="true" className="text-stone-300">
                 ·
               </span>
               <span>{summary.stopped} đỗ</span>
               {summary.lostSignal > 0 && (
                 <>
-                  <span aria-hidden="true" className="text-slate-300">
+                  <span aria-hidden="true" className="text-stone-300">
                     ·
                   </span>
                   <span className="text-rose-700">{summary.lostSignal} mất tín hiệu</span>
@@ -165,14 +165,14 @@ export function FleetSidebar({
               )}
               {summary.unsynced > 0 && (
                 <>
-                  <span aria-hidden="true" className="text-slate-300">
+                  <span aria-hidden="true" className="text-stone-300">
                     ·
                   </span>
                   <span className="text-amber-700">{summary.unsynced} chưa đồng bộ</span>
                 </>
               )}
             </div>
-            <span className="text-blue-700 font-medium shrink-0">
+            <span className="text-[#7D1128] font-semibold shrink-0">
               {isOpen ? 'Ẩn' : 'Danh sách'}
             </span>
           </button>
@@ -181,16 +181,16 @@ export function FleetSidebar({
         {/* Collapsible Filters + Vehicle List */}
         {isOpen && (
           <>
-            <div className="px-3 py-2.5 border-t border-slate-200 space-y-2.5 shrink-0">
+            <div className="px-3 py-2.5 border-t border-[#e7e2e3] space-y-2.5 shrink-0">
               {/* 5-group interactive filter tabs */}
               <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
                   onClick={() => onSelectGroup('all')}
-                  className={`px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-2 py-1 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                     selectedGroup === 'all'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      ? 'bg-[#7D1128] text-white hover:bg-[#610D1F]'
+                      : 'bg-stone-100 text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
                   }`}
                 >
                   Tất cả ({vehicles.length})
@@ -202,10 +202,10 @@ export function FleetSidebar({
                       key={acc.id}
                       type="button"
                       onClick={() => onSelectGroup(acc.id)}
-                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-colors duration-150 whitespace-nowrap cursor-pointer ${
                         active
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          ? 'bg-[#7D1128] text-white hover:bg-[#610D1F]'
+                          : 'bg-stone-100 text-stone-700 hover:bg-[#FDF2F4] hover:text-[#7D1128]'
                       }`}
                     >
                       <span
@@ -214,7 +214,7 @@ export function FleetSidebar({
                         style={{ backgroundColor: acc.colorHex }}
                       />
                       <span>{acc.name}</span>
-                      <span className={active ? 'text-slate-300' : 'text-slate-500'}>
+                      <span className={active ? 'text-rose-100' : 'text-stone-500'}>
                         {acc.plates.length}
                       </span>
                     </button>
@@ -223,7 +223,7 @@ export function FleetSidebar({
               </div>
 
               {/* Activity segmented filter */}
-              <div className="flex items-center justify-between gap-0.5 bg-slate-100 p-1 rounded-lg overflow-x-auto no-scrollbar">
+              <div className="flex items-center justify-between gap-0.5 bg-stone-100 p-1 rounded-lg overflow-x-auto no-scrollbar">
                 {ACTIVITY_OPTIONS.map((opt) => {
                   const active = selectedActivity === opt.id;
                   return (
@@ -231,10 +231,10 @@ export function FleetSidebar({
                       key={opt.id}
                       type="button"
                       onClick={() => onSelectActivity(opt.id)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                         active
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-[#7D1128] font-semibold shadow-xs'
+                          : 'text-stone-600 hover:text-[#7D1128] hover:bg-white/60'
                       }`}
                     >
                       {opt.label}
@@ -245,17 +245,17 @@ export function FleetSidebar({
             </div>
 
             {/* Scrollable BKS - Vị trí hiện tại */}
-            <div className="max-h-[42vh] lg:max-h-[calc(100vh-285px)] overflow-y-auto border-t border-slate-100 divide-y divide-slate-100">
+            <div className="max-h-[42vh] lg:max-h-[calc(100vh-285px)] overflow-y-auto border-t border-stone-100 divide-y divide-stone-100">
               {isLoading && vehicles.length === 0 ? (
                 <div className="p-3.5 space-y-2.5">
                   {Array.from({ length: 5 }).map((_, i) => (
-                    <div key={i} className="h-14 bg-slate-100 rounded-lg animate-pulse" />
+                    <div key={i} className="h-14 bg-stone-100 rounded-lg animate-pulse" />
                   ))}
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="p-6 text-center">
-                  <p className="text-sm font-medium text-slate-800">Không tìm thấy xe phù hợp</p>
-                  <p className="text-xs text-slate-500 mt-1">
+                  <p className="text-sm font-medium text-stone-800">Không tìm thấy xe phù hợp</p>
+                  <p className="text-xs text-stone-500 mt-1">
                     Thử xóa bộ lọc hoặc nhập lại BKS trong danh sách 25 xe Cont.
                   </p>
                   {(searchQuery || selectedGroup !== 'all' || selectedActivity !== 'all') && (
@@ -266,7 +266,7 @@ export function FleetSidebar({
                         onSelectGroup('all');
                         onSelectActivity('all');
                       }}
-                      className="mt-3 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100 cursor-pointer"
+                      className="mt-3 px-3 py-1.5 text-xs font-medium text-[#7D1128] bg-[#FDF2F4] border border-[#EED0D6] rounded-md hover:bg-[#F9E4E8] transition-colors duration-150 cursor-pointer"
                     >
                       Đặt lại bộ lọc
                     </button>
@@ -280,8 +280,8 @@ export function FleetSidebar({
                       key={v.bks}
                       type="button"
                       onClick={() => onSelectVehicle(v.bks)}
-                      className={`w-full text-left px-3.5 py-2.5 transition-colors cursor-pointer block ${
-                        selected ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                      className={`w-full text-left px-3.5 py-2.5 transition-colors duration-150 cursor-pointer block ${
+                        selected ? 'bg-[#FDF2F4]' : 'hover:bg-[#faf8f8]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -291,10 +291,10 @@ export function FleetSidebar({
                             className="w-2.5 h-2.5 rounded-full shrink-0"
                             style={{ backgroundColor: v.groupColor }}
                           />
-                          <span className="font-mono text-sm font-semibold text-slate-900 tabular-nums">
+                          <span className="font-mono text-sm font-semibold text-stone-900 tabular-nums">
                             {v.bks}
                           </span>
-                          <span className="text-xs text-slate-500 truncate">{v.groupName}</span>
+                          <span className="text-xs text-stone-500 truncate">{v.groupName}</span>
                         </div>
                         <span
                           className={`text-xs font-medium shrink-0 tabular-nums ${getActivityTextColor(
@@ -305,11 +305,11 @@ export function FleetSidebar({
                         </span>
                       </div>
 
-                      <p className="text-xs text-slate-700 mt-1 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-stone-700 mt-1 line-clamp-2 leading-relaxed">
                         {getVehiclePrimaryLocation(v)}
                       </p>
 
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-1 tabular-nums">
+                      <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-1 tabular-nums">
                         <span>{v.providerLabel}</span>
                         <span aria-hidden="true">·</span>
                         <span>

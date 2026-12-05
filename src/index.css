@@ -15,8 +15,8 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #faf8f8;
+    color: #1c1917;
   }
 
   h1,
@@ -31,7 +31,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* MapLibre GL Goong-style light polish */
+/* MapLibre GL light polish */
 .maplibregl-map {
   font-family: var(--font-sans);
   background: #eae6de;
@@ -39,23 +39,24 @@
 
 .cont-popup .maplibregl-popup-content {
   border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 10px 28px -6px rgba(15, 23, 42, 0.18);
+  border: 1px solid #e7e2e3;
+  box-shadow: 0 10px 28px -6px rgba(80, 14, 28, 0.14);
   padding: 10px 12px;
   font-family: var(--font-sans);
 }
 
 .cont-popup .maplibregl-popup-close-button {
-  color: #64748b;
+  color: #78716c;
   font-size: 16px;
   padding: 2px 6px;
   right: 2px;
   top: 2px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .cont-popup .maplibregl-popup-close-button:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: #fdf2f4;
+  color: #7d1128;
   border-radius: 6px;
 }
 
